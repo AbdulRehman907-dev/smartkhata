@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../models/product.dart';
+import '../core/database_helper.dart';
 
 class InventoryScreen extends StatefulWidget {
   final int initialFilterIndex;
@@ -80,10 +81,24 @@ class _InventoryScreenState extends State<InventoryScreen> {
           _products = list;
           _isLoading = false;
         });
+        if (_activeFilterIndex == 0 && _searchController.text.isEmpty && (_selectedCategory == null || _selectedCategory == 'All Categories')) {
+          await DatabaseHelper.instance.saveProducts(list);
+        }
       } else {
         setState(() => _isLoading = false);
       }
     } catch (e) {
+      // Offline fallback: load cached products from SQLite
+      try {
+        final cached = await DatabaseHelper.instance.getCachedProducts();
+        if (cached.isNotEmpty && mounted) {
+          setState(() {
+            _products = cached;
+            _isLoading = false;
+          });
+          return;
+        }
+      } catch (_) {}
       setState(() => _isLoading = false);
     }
   }

@@ -42,11 +42,11 @@ async def get_employee(
 async def submit_leave_request(
     employee_id: str,
     data: LeaveRequestCreate,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     try:
         data.employee_id = employee_id
-        return await create_leave_request(data)
+        return await create_leave_request(data, actor=current_user)
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:

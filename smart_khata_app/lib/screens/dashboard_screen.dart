@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,8 +16,10 @@ import 'payroll_screen.dart';
 import 'reports_screen.dart';
 import 'voice_command_screen.dart';
 import 'sync_screen.dart';
+import 'cashbook_screen.dart';
 import 'login_screen.dart';
 import '../core/update_manager.dart';
+import '../core/database_helper.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -33,6 +36,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
   bool _hideFinancials = false;
   String _userRole = 'owner';
+  String? _employeeId;
   String _userName = 'Tariq Kiryana Owner';
   String _storeName = 'Smart Khata Store';
   int _currentNavIndex = 0;
@@ -53,7 +57,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
       setState(() {
-        _userRole = prefs.getString(AppConstants.userRoleKey) ?? 'owner';
+        _userRole = prefs.getString(AppConstants.userRoleKey) ?? 'employee';
+        _employeeId = prefs.getString(AppConstants.employeeIdKey);
         _userName = prefs.getString(AppConstants.userNameKey) ?? 'Tariq Kiryana Owner';
         _storeName = prefs.getString(AppConstants.storeNameKey) ?? 'Smart Khata Store';
       });
@@ -61,10 +66,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     try {
       final client = ApiClient();
-      final metricsData = await client.get('/reports/dashboard');
+      // Financial figures and customer balances are owner-only (SRS 2.4, FR-10).
+      final isOwner = (prefs.getString(AppConstants.userRoleKey) ?? 'employee') == 'owner';
+      final metricsData = isOwner ? await client.get('/reports/dashboard') : null;
       final ordersData = await client.get('/orders/');
       final productsData = await client.get('/products');
-      final customersData = await client.get('/customers');
+      final customersData = isOwner ? await client.get('/customers') : <dynamic>[];
 
       if (mounted) {
         setState(() {
@@ -99,6 +106,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
       }
     } catch (_) {
+      // Offline fallback: populate dashboard KPI cards from SQLite cache
+      try {
+        final cachedProds = await DatabaseHelper.instance.getCachedProducts();
+        final cachedCusts = await DatabaseHelper.instance.getCachedCustomers();
+        if (mounted) {
+          final lowStock = cachedProds.where((p) => p.currentStock <= p.lowStockThreshold).toList();
+          final pendingCusts = cachedCusts.where((c) => c.balanceDue > 0).toList();
+          pendingCusts.sort((a, b) => b.balanceDue.compareTo(a.balanceDue));
+          final totalPending = pendingCusts.fold<double>(0.0, (acc, c) => acc + c.balanceDue);
+
+          setState(() {
+            _totalProducts = cachedProds.length;
+            _lowStockCount = lowStock.length;
+            _lowStockProducts = lowStock.map((p) => p.toJson()).toList();
+            _pendingKhataCustomers = pendingCusts.map((c) => c.toJson()).toList();
+            _metrics ??= {
+              'today_revenue': 0.0,
+              'today_profit': 0.0,
+              'cash_collected': 0.0,
+              'pending_khata_total': totalPending,
+              'low_stock_count': lowStock.length,
+              'total_products': cachedProds.length,
+              'order_count': 0,
+              'employees_present': 0,
+              'total_employees': 0,
+            };
+            _isLoading = false;
+          });
+          return;
+        }
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -107,6 +145,93 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
       }
     }
+  }
+
+  // ── Employee (cashier) home: only the functions the role allows (SRS 2.4) ──
+  Future<void> _markMePresent() async {
+    final empId = _employeeId ?? '';
+    if (empId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('آپ کا ملازم ریکارڈ نہیں ملا۔ مالک سے رابطہ کریں۔')),
+      );
+      return;
+    }
+    final now = DateTime.now();
+    final today = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    String message;
+    try {
+      await ApiClient().post('/attendance', {'employee_id': empId, 'date': today, 'status': 'present'});
+      message = '✅ آج کی حاضری لگ گئی۔ (Marked present for today)';
+    } on SocketException {
+      await DatabaseHelper.instance.queueOfflineAttendance(empId, today, 'present');
+      message = '✅ حاضری محفوظ ہو گئی، انٹرنیٹ آنے پر سنک ہو گی۔ (Saved offline)';
+    } catch (e) {
+      message = '⚠️ ${e.toString().replaceFirst('Exception: ', '')}';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _employeeTile(IconData icon, String title, String subtitle, VoidCallback onTap) {
+    return Card(
+      color: AppConstants.surfaceWhite,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppConstants.softBorder),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        leading: CircleAvatar(
+          radius: 24,
+          backgroundColor: AppConstants.softGreenChip,
+          child: Icon(icon, color: AppConstants.deepEmerald),
+        ),
+        title: Text(title, style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: AppConstants.charcoal)),
+        subtitle: Text(subtitle, style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+        trailing: const Icon(Icons.chevron_right, color: AppConstants.textMuted),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _buildEmployeeHome() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('السلام علیکم، $_userName', style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+              const SizedBox(height: 4),
+              Text(_storeName, style: GoogleFonts.inter(fontSize: 13, color: AppConstants.textMuted)),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 56,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppConstants.deepEmerald,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                  icon: const Icon(Icons.how_to_reg),
+                  label: Text('آج حاضری لگائیں (Mark me present)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 15)),
+                  onPressed: _markMePresent,
+                ),
+              ),
+              const SizedBox(height: 20),
+              _employeeTile(Icons.point_of_sale, 'نیا آرڈر (New Sale)', 'Cash, credit, or partial payment', () => _navigateTo(const PosScreen())),
+              _employeeTile(Icons.mic, 'وائس کمانڈ (Voice)', 'Sell, check stock, mark attendance', () => _navigateTo(const VoiceCommandScreen())),
+              _employeeTile(Icons.inventory_2, 'پروڈکٹس اور اسٹاک (Products)', 'Prices and stock levels', () => _navigateTo(const InventoryScreen())),
+              _employeeTile(Icons.receipt_long, 'میرے آرڈرز (My Orders)', 'Orders you created', () => _navigateTo(const OrdersScreen())),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _logout() async {
@@ -989,7 +1114,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: _isLoading
+      body: _userRole != 'owner'
+          ? _buildEmployeeHome()
+          : _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppConstants.deepEmerald))
           : RefreshIndicator(
               color: AppConstants.deepEmerald,
@@ -1405,12 +1532,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         unselectedItemColor: AppConstants.textMuted,
         selectedLabelStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600),
         unselectedLabelStyle: GoogleFonts.inter(fontSize: 11),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.inventory_2_outlined), activeIcon: Icon(Icons.inventory_2), label: 'Inventory'),
-          BottomNavigationBarItem(icon: Icon(Icons.receipt_long_outlined), activeIcon: Icon(Icons.receipt_long), label: 'Orders'),
-          BottomNavigationBarItem(icon: Icon(Icons.people_outline), activeIcon: Icon(Icons.people), label: 'Customers'),
-          BottomNavigationBarItem(icon: Icon(Icons.bar_chart_outlined), activeIcon: Icon(Icons.bar_chart), label: 'Reports'),
+        items: [
+          const BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home), label: 'Home'),
+          const BottomNavigationBarItem(icon: Icon(Icons.inventory_2_outlined), activeIcon: Icon(Icons.inventory_2), label: 'Inventory'),
+          const BottomNavigationBarItem(icon: Icon(Icons.receipt_long_outlined), activeIcon: Icon(Icons.receipt_long), label: 'Orders'),
+          if (_userRole == 'owner') ...const [
+            BottomNavigationBarItem(icon: Icon(Icons.people_outline), activeIcon: Icon(Icons.people), label: 'Customers'),
+            BottomNavigationBarItem(icon: Icon(Icons.bar_chart_outlined), activeIcon: Icon(Icons.bar_chart), label: 'Reports'),
+          ],
         ],
       ),
     );
@@ -1652,6 +1781,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _navigateTo(const SyncScreen());
                   },
                 ),
+                if (_userRole == 'owner') ...[
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.account_balance_wallet, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('Cash Book & Expenses', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _navigateTo(const CashbookScreen());
+                  },
+                ),
                 const SizedBox(height: 4),
                 ListTile(
                   leading: const CircleAvatar(
@@ -1676,7 +1818,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _navigateTo(const AttendanceScreen(initialTabIndex: 1));
                   },
                 ),
-                if (_userRole == 'owner') ...[
                   const SizedBox(height: 4),
                   ListTile(
                     leading: const CircleAvatar(

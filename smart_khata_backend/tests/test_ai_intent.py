@@ -49,11 +49,24 @@ async def test_ai_intent_classification_and_ledger_mutation(client: AsyncClient,
     res_action = await client.post("/api/ai/intent", json={"text": "Muhammad Ali ne 500 rupay jamah karwaye"}, headers=owner_headers)
     assert res_action.status_code == 200
     assert res_action.json()["intent"] == "record_payment"
-    assert "700" in res_action.json()["reply"]
+    assert res_action.json()["needs_confirmation"] is True
+    token = res_action.json()["action_token"]
+
+    # Nothing is written until the user confirms (SRS 2.3, FR-05)
+    cust_unchanged = await client.get(f"/api/customers/{cust_id}", headers=owner_headers)
+    assert cust_unchanged.json()["balance_due"] == 1200.0
+
+    res_confirm = await client.post("/api/ai/confirm", json={"action_token": token}, headers=owner_headers)
+    assert res_confirm.status_code == 200, res_confirm.text
+    assert "700" in res_confirm.json()["reply"]
 
     # Verify Customer Ledger balance updated from 1200.0 -> 700.0
     cust_updated = await client.get(f"/api/customers/{cust_id}", headers=owner_headers)
     assert cust_updated.json()["balance_due"] == 700.0
+
+    # The same confirmation can never be applied twice
+    res_again = await client.post("/api/ai/confirm", json={"action_token": token}, headers=owner_headers)
+    assert res_again.status_code == 409
 
     # 6. WhatsApp Reminder Generation
     res_wa = await client.post("/api/ai/intent", json={"text": "Muhammad Ali ko WhatsApp per reminder bhejo"}, headers=owner_headers)

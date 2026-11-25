@@ -44,7 +44,7 @@ async def test_offline_sync_and_idempotency(client: AsyncClient, owner_headers):
     push_res_2 = await client.post("/api/sync/push", json=push_payload, headers=owner_headers)
     assert push_res_2.status_code == 200
     res_2 = push_res_2.json()["results"][0]
-    assert res_2["status"] == "success"
+    assert res_2["status"] == "duplicate"  # already applied: reported as duplicate, treated as success
 
     prod_check_2 = await client.get(f"/api/products/{prod_id}", headers=owner_headers)
     assert prod_check_2.json()["current_stock"] == 3.0

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -307,253 +308,6 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     }
   }
 
-  // ── Local Offline Intent Fallback ─────────────────────────────────────────
-  Map<String, dynamic> _processLocalIntent(String text) {
-    final t = text.toLowerCase();
-    final nums = RegExp(r'\d+(?:\.\d+)?').allMatches(text).map((m) => double.tryParse(m.group(0)!) ?? 0.0).toList();
-    double numVal = nums.isNotEmpty ? nums.first : 500.0;
-
-    const urduNums = {
-      'ek': 1, 'aik': 1, 'do': 2, 'teen': 3, 'char': 4, 'paanch': 5,
-      'chhe': 6, 'saat': 7, 'aath': 8, 'ath': 8, 'nau': 9, 'das': 10,
-      'bis': 20, 'tees': 30, 'chalis': 40, 'pachas': 50,
-      'sau': 100, 'pach sau': 500, 'hazar': 1000,
-      'teen hazar': 3000, 'paanch hazar': 5000, 'das hazar': 10000,
-    };
-    for (final entry in urduNums.entries) {
-      if (t.contains(entry.key)) {
-        if (t.contains('hazar') && entry.key != 'hazar') {
-          numVal = entry.value * 1000;
-        } else if (t.contains('sau') && entry.key != 'sau') {
-          numVal = entry.value * 100;
-        } else {
-          numVal = entry.value.toDouble();
-        }
-        break;
-      }
-    }
-
-    // 1. WhatsApp Reminder
-    if (_matchesAny(t, ['whatsapp', 'واٹس ایپ', 'بل بھیجو', 'reminder', 'میسج کرو'])) {
-      const phone = '923001234567';
-      final msg = Uri.encodeComponent('احمد جنرل سٹور: محترم کسٹمر، آپ کے کھاتے کا بقایہ Rs. $numVal ہے۔');
-      return {
-        'intent': 'WHATSAPP_REMINDER',
-        'reply': 'محمد علی کا واٹس ایپ بل تیار ہے۔',
-        'entities': {'person': 'Muhammad Ali', 'balance': numVal},
-        'whatsapp_url': 'https://wa.me/$phone?text=$msg',
-        'raw_text': text,
-      };
-    }
-
-    // 2. Daily Summary
-    if (_matchesAny(t, ['aaj ki sale', 'aaj ka hisaab', 'aaj ka munafa', 'today sale', 'آج کی سیل', 'آج کا حساب', 'آج کا منافع', 'کل سیل'])) {
-      return {
-        'intent': 'DAILY_SUMMARY',
-        'reply': '📊 آج کا خلاصہ: کل فروخت Rs. 14,500 (12 آرڈرز)۔ منافع: Rs. 2,800۔ کیش: Rs. 9,500۔ بقایہ کھاتہ: Rs. 5,000۔',
-        'entities': {'today_revenue': 14500, 'today_profit': 2800},
-        'raw_text': text,
-      };
-    }
-
-    // 3. Supplier Payment
-    if (_matchesAny(t, ['supplier', 'dealer', 'wholesaler', 'سپلائر', 'ڈیلر', 'مال والے']) &&
-        _matchesAny(t, ['diye', 'paid', 'ada', 'دیے', 'ادا'])) {
-      return {
-        'intent': 'SUPPLIER_PAYMENT',
-        'reply': 'سپلائر کو Rs. $numVal کی ادائیگی درج کی گئی۔ (آف لائن)',
-        'entities': {'supplier': 'Wholesale Dealer', 'amount': numVal},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': 'سپلائر کو Rs. ${numVal.toStringAsFixed(0)} کی ادائیگی درج کریں؟',
-      };
-    }
-
-    // 4. Store Expense
-    if (_matchesAny(t, ['bijli', 'electricity', 'rent', 'kiraya', 'kharcha', 'expense', 'petrol', 'chai', 'بل ادا', 'بجلی کا بل', 'کرایہ', 'خرچہ']) &&
-        !_matchesAny(t, ['becho', 'sell', 'udhaar', 'ادھار', 'بیچو'])) {
-      return {
-        'intent': 'ADD_EXPENSE',
-        'reply': 'Rs. $numVal کا دکان خرچ ریکارڈ کیا گیا۔ (آف لائن)',
-        'entities': {'amount': numVal, 'category': 'utilities'},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': 'Rs. ${numVal.toStringAsFixed(0)} کا خرچ درج کریں؟',
-      };
-    }
-
-    String customerName = 'محمد علی';
-    double customerBal = 1200.0;
-    if (_matchesAny(t, ['tariq', 'طارق', 'mehmood', 'محمود'])) {
-      customerName = 'طارق محمود';
-      customerBal = 0.0;
-    } else if (_matchesAny(t, ['bilal', 'بلال'])) {
-      customerName = 'بلال';
-      customerBal = 500.0;
-    } else if (_matchesAny(t, ['aslam', 'اسلم', 'chaudhry', 'چودھری'])) {
-      customerName = 'چودھری اسلم';
-      customerBal = 2400.0;
-    } else if (_matchesAny(t, ['ali', 'علی', 'muhammad ali', 'محمد علی'])) {
-      customerName = 'محمد علی';
-      customerBal = 1200.0;
-    }
-
-    // 5. Record Payment / Deposit (Check BEFORE balance check so "600 jamah karo" records a payment!)
-    if (_matchesAny(t, [
-      'جمع کرو', 'جمع کر دو', 'جمع کیے', 'جمع کروائے', 'کھاتے میں جمع', 'جمع کریں', 'جمع',
-      'diye', 'diya', 'paid', 'jamah', 'payment', 'vasool', 'wapas', 'karwaye', 'de diye', 'ada kiye',
-      'دیے', 'دیا', 'ادا', 'وصول', 'روپے دیے', 'پیسے دیے'
-    ]) && !_matchesAny(t, [
-      'supplier', 'سپلائر', 'ڈیلر', 'مال والے', 'bijli', 'rent', 'kiraya', 'بجلی', 'کرایہ', 'خرچہ', 'note', 'نوٹ', 'change'
-    ])) {
-      final safeNum = numVal > 0 ? numVal : 500.0;
-      return {
-        'intent': 'RECORD_PAYMENT',
-        'reply': '✅ ادائیگی Rs. ${safeNum.toStringAsFixed(0)} $customerName کے کھاتے میں جمع کی گئی۔ (آف لائن)',
-        'entities': {'person': customerName, 'amount': safeNum},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': '$customerName کے کھاتے میں Rs. ${safeNum.toStringAsFixed(0)} جمع کریں؟',
-      };
-    }
-
-    // 6. Customer Balance / Debt Inquiry (Supports "علی کے پیسے بتاؤ", "کتنے پیسے ہیں", etc.)
-    if ((_matchesAny(t, [
-      'balance', 'baki', 'baqi', 'owe', 'kitna dena', 'kitna lena', 'hisaab batao', 'khata batao', 'khata dikhao', 'khata dekho', 'khata dekhna',
-      'paise batao', 'kitne paise', 'paise kitne', 'kitna hisab', 'kitne bante',
-      'بقایہ', 'بقایا', 'باقی', 'حساب بتاؤ', 'کھاتہ بتاؤ', 'کھاتا بتاؤ', 'کھاتے بتاؤ', 'کھاتہ دکھاؤ', 'کھاتہ دیکھو', 'کھاتا دیکھو', 'کھانہ دیکھو', 'کھانا دیکھو',
-      'پیسے بتاؤ', 'پیسے دکھاؤ', 'کتنے پیسے', 'پیسے کتنے', 'کتنے دینے ہیں', 'کتنے لینے ہیں', 'کتنے پیسے بنے', 'کتنے بنے', 'کتنے ہیں',
-      'کتنا کھاتہ', 'کتنا باقی', 'کتنا بقایہ', 'کتنا دینا', 'کتنا لینا', 'بقایہ بتاؤ', 'بقایا بتاؤ'
-    ]) || (_matchesAny(t, ['بتاؤ', 'دکھاؤ', 'دیکھو', 'کتنا', 'کتنے', 'کتنی', 'کیا', 'batao', 'dikhao', 'dekho', 'kitna', 'kitne']) &&
-          _matchesAny(t, ['پیسے', 'کھاتہ', 'کھاتا', 'کھاتے', 'حساب', 'بقایہ', 'بقایا', 'باقی', 'paise', 'khata', 'hisaab', 'balance']))) &&
-        !_matchesAny(t, ['stock', 'اسٹاک', 'سٹاک', 'bacha', 'becho', 'de do', 'do', 'udhaar', 'ادھار', 'بیچو', 'دو', 'دیے', 'جمع'])) {
-      return {
-        'intent': 'CUSTOMER_BALANCE',
-        'reply': '$customerName کا کل بقایہ Rs. ${customerBal.toStringAsFixed(0)} ہے۔',
-        'entities': {'person': customerName, 'balance': customerBal},
-        'raw_text': text,
-      };
-    }
-
-
-    // 7. Add Customer
-    if (_matchesAny(t, ['naya customer', 'new customer', 'naya khata', 'نیا کسٹمر', 'نیا گاہک', 'نیا کھاتہ'])) {
-      return {
-        'intent': 'ADD_CUSTOMER',
-        'reply': '✅ نیا کسٹمر شامل کر دیا گیا۔',
-        'entities': {'name': 'New Customer', 'phone': '03001234567'},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': 'نیا کسٹمر سسٹم میں شامل کریں؟',
-      };
-    }
-
-    // 8. Restock List
-    if (_matchesAny(t, ['restock', 'reorder', 'mangalwao', 'khatam', 'منگواؤ', 'ختم ہونے والا', 'اسٹاک کم'])) {
-      return {
-        'intent': 'RESTOCK_LIST',
-        'reply': 'دوبارہ منگوائیں: باسمتی چاول (15 کلو)، حبیب کوکنگ آئل (10 لیٹر)۔',
-        'entities': {},
-        'raw_text': text,
-      };
-    }
-
-    // 9. Check Stock
-    if (_matchesAny(t, ['stock', 'available', 'kitna stock', 'اسٹاک', 'سٹاک', 'کتنا بچا', 'بچا ہے'])) {
-      return {
-        'intent': 'CHECK_STOCK',
-        'reply': 'باسمتی چاول: 50.0 کلو (✅ کافی اسٹاک)۔ آٹا: 100 کلو۔',
-        'entities': {'products': ['Basmati Rice', 'Flour']},
-        'raw_text': text,
-      };
-    }
-
-    // 10. Staff Attendance
-    if (_matchesAny(t, ['present', 'absent', 'hazir', 'hazri', 'حاضر', 'غیر حاضر', 'حاضری'])) {
-      return {
-        'intent': 'MARK_ATTENDANCE',
-        'reply': '✅ ملازم کی حاضری درج ہو گئی۔ (آف لائن)',
-        'entities': {'person': 'Bilal Helper', 'status': 'present'},
-        'raw_text': text,
-      };
-    }
-
-    // 11. Staff Salary
-    if (_matchesAny(t, ['salary', 'tankhwah', 'تنخواہ', 'دیہاڑی'])) {
-      return {
-        'intent': 'PAY_SALARY',
-        'reply': '✅ ملازم کو Rs. $numVal تنخواہ ادا کی گئی۔ (آف لائن)',
-        'entities': {'person': 'Bilal Helper', 'amount': numVal},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': 'ملازم کو Rs. ${numVal.toStringAsFixed(0)} تنخواہ ادا کریں؟',
-      };
-    }
-
-    // 12. Record Sale / Udhaar
-    if (_matchesAny(t, [
-      'becho', 'sell', 'sale', 'bech do', 'order', 'udhaar', 'udhar', 'credit',
-      'بیچو', 'فروخت', 'ادھار', 'دے دو', 'دو', 'کھاتے میں'
-    ])) {
-      return {
-        'intent': 'RECORD_SALE',
-        'reply': '✅ فروخت / ادھار کا آرڈر مکمل ہوا! بل: Rs. $numVal (آف لائن)',
-        'entities': {'items': ['2 kg Basmati Rice'], 'customer': 'Muhammad Ali', 'amount': numVal},
-        'raw_text': text,
-        'needs_confirmation': true,
-        'confirm_message': 'محمد علی کے کھاتے میں Rs. ${numVal.toStringAsFixed(0)} ادھار سیل درج کریں؟',
-      };
-    }
-
-    // 13. Direct Call Customer Action
-    if (_matchesAny(t, ['call', 'phone karo', 'call karo', 'call lagao', 'call milao', 'فون کرو', 'کال کرو', 'فون ملاؤ', 'کال ملاؤ', 'نمبر ملاؤ', 'رابطہ کرو'])) {
-      const phone = '03119876543';
-      return {
-        'intent': 'CALL_CUSTOMER',
-        'reply': '📞 محمد علی ($phone) کو کال ملانے کے لیے نیچے بٹن دبائیں۔',
-        'entities': {'person': 'Muhammad Ali', 'phone': phone},
-        'phone_url': 'tel:$phone',
-        'raw_text': text,
-      };
-    }
-
-    // 14. Check Product Price
-    if (_matchesAny(t, ['rate', 'price', 'qeemat', 'keemat', 'kya rate', 'kitne ka', 'kitne ki', 'ریٹ', 'قیمت', 'کتنے کا', 'کتنے کی', 'کیا ریٹ ہے', 'کیا قیمت ہے'])) {
-      return {
-        'intent': 'CHECK_PRICE',
-        'reply': 'چاول کا ریٹ Rs. 240 فی کلو ہے۔ (آف لائن)',
-        'entities': {'product': 'Basmati Rice', 'price': 240},
-        'raw_text': text,
-      };
-    }
-
-    // 15. Calculate Change
-    if (_matchesAny(t, ['change', 'note diya', 'واپس کرنے', 'کتنے واپس', 'بقایا واپسی', 'باقی پیسے', 'کتنے بنے', 'کتنے دینے ہیں', 'کا نوٹ دیا', 'کا نوٹ']) ||
-        (_matchesAny(t, ['wapas', 'واپس']) && _matchesAny(t, ['bill', 'note', 'نوٹ', 'بل', 'kitne', 'کتنے']))) {
-      final allNums = RegExp(r'\d+(?:\.\d+)?').allMatches(text).map((m) => double.tryParse(m.group(0)!) ?? 0.0).toList();
-      double note = 1000;
-      double bill = 350;
-      if (allNums.length >= 2) {
-        note = allNums[0] > allNums[1] ? allNums[0] : allNums[1];
-        bill = allNums[0] > allNums[1] ? allNums[1] : allNums[0];
-      }
-      final diff = (note - bill).clamp(0.0, double.infinity);
-      return {
-        'intent': 'CALCULATE_CHANGE',
-        'reply': '💵 کسٹمر کو Rs. ${diff.toStringAsFixed(0)} بقایا واپس کریں۔ (نوٹ: Rs. ${note.toStringAsFixed(0)} - بل: Rs. ${bill.toStringAsFixed(0)})',
-        'entities': {'tendered': note, 'bill': bill, 'change': diff},
-        'raw_text': text,
-      };
-    }
-
-    return {
-      'intent': 'UNKNOWN',
-      'reply': 'کمانڈ سمجھ نہیں آئی۔ مثال: "Ali ko 2 kilo chawal udhaar becho" یا "Ali ne 500 rupay diye"',
-      'entities': {},
-      'raw_text': text,
-    };
-  }
-
   bool _matchesAny(String text, List<String> keywords) =>
       keywords.any((k) => text.contains(k));
 
@@ -592,18 +346,27 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
         'text': text,
         'context': _conversationContext,
       });
-    } catch (_) {
-      res = _processLocalIntent(text);
+    } catch (e) {
+      // Voice commands are processed on the server (SRS FR-14). Never invent a
+      // result offline: tell the user and let them use the touch screen.
+      res = {
+        'intent': 'UNAVAILABLE',
+        'reply': e is SocketException || e is TimeoutException
+            ? 'وائس کمانڈ کے لیے انٹرنیٹ ضروری ہے۔ یہ کام ٹچ اسکرین سے کریں۔ (Voice needs a connection — please use the touch screen.)'
+            : '⚠️ ${e.toString().replaceFirst('Exception: ', '')}',
+        'entities': {},
+        'raw_text': text,
+      };
     }
 
     if (!mounted) return;
 
     // Handle intents that need confirmation before executing
-    final needsConfirm = res['needs_confirmation'] == true;
-    final intent = (res['intent'] as String? ?? '').toUpperCase();
-    final isDestructive = ['RECORD_PAYMENT', 'RECORD_SALE', 'ADD_EXPENSE', 'ADD_STOCK', 'MARK_ATTENDANCE', 'SUPPLIER_PAYMENT', 'PAY_SALARY'].contains(intent);
+    // The server only returns an action token for commands that change data;
+    // nothing is saved until that token is confirmed (SRS 2.3).
+    final needsConfirm = res['needs_confirmation'] == true && res['action_token'] != null;
 
-    if (needsConfirm || isDestructive) {
+    if (needsConfirm) {
       setState(() {
         _isProcessing = false;
         _pendingConfirmation = res;
@@ -621,14 +384,28 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     _finalizeResult(res, text);
   }
 
-  void _confirmAction() {
+  Future<void> _confirmAction() async {
     if (_pendingConfirmation == null) return;
-    final res = Map<String, dynamic>.from(_pendingConfirmation!);
+    final pending = Map<String, dynamic>.from(_pendingConfirmation!);
     final text = _promptController.text.trim();
     setState(() {
       _awaitingConfirmation = false;
       _pendingConfirmation = null;
+      _isProcessing = true;
     });
+    Map<String, dynamic> res;
+    try {
+      final result = await ApiClient().post('/ai/confirm', {'action_token': pending['action_token']});
+      res = Map<String, dynamic>.from(result as Map);
+    } catch (e) {
+      res = {
+        'intent': 'NOT_SAVED',
+        'reply': '⚠️ کام محفوظ نہیں ہوا: ${e.toString().replaceFirst('Exception: ', '')}',
+        'entities': {},
+        'raw_text': text,
+      };
+    }
+    if (!mounted) return;
     _finalizeResult(res, text);
   }
 

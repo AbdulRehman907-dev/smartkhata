@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../core/database_helper.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../core/api_client.dart';
@@ -21,10 +25,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
   String _selectedFilter = 'all'; // 'all', 'paid', 'credit', 'today'
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  bool _isOwner = false;
 
   @override
   void initState() {
     super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _isOwner = p.getString(AppConstants.userRoleKey) == 'owner');
+    });
     if (widget.initialFilter != null) {
       _selectedFilter = widget.initialFilter!;
     }
@@ -335,6 +343,91 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  /// Customer return against this order (SRS UC-04): restores stock, reduces the
+  /// khata by the returned value, and refunds any remainder from a wallet.
+  Future<void> _recordReturn(Map<String, dynamic> order) async {
+    final lines = ((order['line_items'] as List?) ?? const [])
+        .map((l) => Map<String, dynamic>.from(l as Map))
+        .where((l) => ((l['quantity'] ?? 0) as num) - ((l['returned_quantity'] ?? 0) as num) > 0)
+        .toList();
+    if (lines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Everything on this order has already been returned.')));
+      return;
+    }
+    final ctrls = {for (final l in lines) l['product_id'] as String: TextEditingController(text: '0')};
+    String wallet = 'cash';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Record return (واپسی)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final l in lines)
+                  TextField(
+                    controller: ctrls[l['product_id']],
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: '${l['product_name']} (max ${((l['quantity'] as num) - ((l['returned_quantity'] ?? 0) as num))})',
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: wallet,
+                  decoration: const InputDecoration(labelText: 'Refund any cash from'),
+                  items: const ['cash', 'jazzcash', 'easypaisa', 'bank']
+                      .map((w) => DropdownMenuItem(value: w, child: Text(w.toUpperCase())))
+                      .toList(),
+                  onChanged: (v) => setD(() => wallet = v ?? wallet),
+                ),
+                const SizedBox(height: 6),
+                const Text('The returned value is first taken off the khata balance; any remainder is refunded.',
+                    style: TextStyle(fontSize: 11, color: AppConstants.textMuted)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('SAVE RETURN')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final returnLines = <Map<String, dynamic>>[];
+    ctrls.forEach((pid, c) {
+      final q = double.tryParse(c.text.trim()) ?? 0;
+      if (q > 0) returnLines.add({'product_id': pid, 'quantity': q});
+    });
+    if (returnLines.isEmpty) return;
+    final body = {
+      'order_id': order['id'],
+      'lines': returnLines,
+      'refund_wallet': wallet,
+      'client_id': 'ret_${DateTime.now().microsecondsSinceEpoch}',
+    };
+    String msg;
+    bool error = false;
+    try {
+      final res = await ApiClient().post('/orders/${order['id']}/returns', body);
+      msg = 'Return saved: Rs. ${res['credit_adjustment']} off khata, Rs. ${res['cash_refund']} refunded';
+    } on SocketException {
+      await DatabaseHelper.instance.queueRecord('pending_returns', body['client_id'] as String, jsonEncode(body));
+      msg = 'Return saved offline — will sync when online';
+    } catch (e) {
+      msg = e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+      error = true;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: error ? AppConstants.alertRed : AppConstants.deepEmerald,
+    ));
+    _loadOrders();
+  }
+
   Widget _buildOrderCard(Map<String, dynamic> order) {
     final orderId = order['id'] ?? 'ORD-####';
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
@@ -466,6 +559,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
                         ),
                       ),
+                      if (_isOwner) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          onTap: () => _recordReturn(order),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppConstants.mutedTerracotta.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.assignment_return, size: 14, color: AppConstants.mutedTerracotta),
+                                const SizedBox(width: 4),
+                                Text('Return', style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.bold, color: AppConstants.mutedTerracotta)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       InkWell(
                         onTap: () => ReceiptHelper.printReceiptPdf(order),

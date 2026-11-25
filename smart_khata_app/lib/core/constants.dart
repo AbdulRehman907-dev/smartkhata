@@ -37,6 +37,7 @@ class AppConstants {
   // ── Storage Keys ───────────────────────────────────────────────────────────
   static const String tokenKey = 'jwt_token';
   static const String userRoleKey = 'user_role';
+  static const String employeeIdKey = 'user_employee_id';
   static const String userNameKey = 'user_name';
   static const String storeNameKey = 'user_store_name';
   static const String customServerUrlKey = 'custom_server_url';

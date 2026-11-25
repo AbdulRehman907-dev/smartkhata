@@ -1,11 +1,25 @@
 import uuid
 from typing import List, Optional, Dict, Any
-from app.database import get_database
-from app.models.schemas import OrderCreate, utc_now_iso
+from app.database import get_database, get_raw_database, get_current_shop, run_transaction
+from app.models.schemas import OrderCreate, ReturnCreate, utc_now_iso
 from app.services.inventory_service import get_product_by_id, adjust_stock
 from app.services.customer_service import get_customer_by_id
 
-async def create_order(order_data: OrderCreate) -> Dict[str, Any]:
+WALLETS = ["cash", "jazzcash", "easypaisa", "nayapay", "bank"]
+
+
+async def _next_invoice_no() -> int:
+    """Sequential invoice number per shop (SDD Table 5.6)."""
+    shop_id = get_current_shop()
+    raw = get_raw_database()
+    if shop_id and await raw["shops"].find_one({"_id": shop_id}):
+        await raw["shops"].update_one({"_id": shop_id}, {"$inc": {"next_invoice_no": 1}})
+        shop = await raw["shops"].find_one({"_id": shop_id})
+        return int(shop.get("next_invoice_no", 2)) - 1
+    return await get_database()["orders"].count_documents({}) + 1
+
+
+async def _create_order_tx(order_data: OrderCreate, created_by: Optional[str] = None, allow_over_limit: bool = False) -> Dict[str, Any]:
     db = get_database()
     now = utc_now_iso()
 
@@ -14,6 +28,7 @@ async def create_order(order_data: OrderCreate) -> Dict[str, Any]:
         existing = await db["orders"].find_one({"client_id": order_data.client_id})
         if existing:
             existing["id"] = existing["_id"]
+            existing["duplicate"] = True
             return existing
 
     # 2. Validate Customer Requirement
@@ -72,11 +87,30 @@ async def create_order(order_data: OrderCreate) -> Dict[str, Any]:
         amount_added_to_khata = total_amount
     elif payment_method == "partial":
         amount_paid_now = order_data.amount_paid_now
-        if amount_paid_now > total_amount:
-            amount_paid_now = total_amount
+        if amount_paid_now <= 0 or amount_paid_now > total_amount:
+            raise ValueError("For a partial payment the amount paid must be more than 0 and not more than the total.")
         amount_added_to_khata = total_amount - amount_paid_now
+    elif payment_method in WALLETS:
+        # Paid in full through a specific wallet (JazzCash, EasyPaisa, bank...)
+        amount_paid_now = total_amount
+        amount_added_to_khata = 0.0
     else:
         raise ValueError(f"Invalid payment method '{order_data.payment_method}'. Must be cash, credit, or partial.")
+
+    if order_data.discount < 0 or order_data.discount > subtotal:
+        raise ValueError("Discount must be between 0 and the order subtotal.")
+
+    # Credit limit (SRS UC-03): only the owner may exceed it.
+    if amount_added_to_khata > 0 and customer and customer.get("credit_limit"):
+        new_balance = float(customer.get("balance_due", 0.0)) + amount_added_to_khata
+        if new_balance > float(customer["credit_limit"]) and not allow_over_limit:
+            raise ValueError(
+                f"Credit limit exceeded for {customer['name']} (limit Rs. {customer['credit_limit']:.0f}). Only the owner can override."
+            )
+
+    wallet = (order_data.wallet or (payment_method if payment_method in WALLETS else "cash")).lower()
+    if wallet not in WALLETS:
+        wallet = "cash"
 
     # 5. Stock Deduction Phase (only AFTER all lines pass validation)
     for line in validated_lines:
@@ -110,15 +144,19 @@ async def create_order(order_data: OrderCreate) -> Dict[str, Any]:
         "customer_id": order_data.customer_id,
         "customer_name": customer["name"] if customer else None,
         "created_at": now,
-        "client_id": order_data.client_id
+        "created_by": created_by,
+        "client_id": order_data.client_id,
+        "invoice_no": await _next_invoice_no(),
+        "wallet": wallet,
+        "total_returned": 0.0,
     }
     await db["orders"].insert_one(order_doc)
     order_doc["id"] = order_id
     return order_doc
 
-async def get_orders(limit: int = 100) -> List[Dict[str, Any]]:
+async def get_orders(limit: int = 100, created_by: Optional[str] = None) -> List[Dict[str, Any]]:
     db = get_database()
-    cursor = db["orders"].find({}).sort("created_at", -1).limit(limit)
+    cursor = db["orders"].find({"created_by": created_by} if created_by else {}).sort("created_at", -1).limit(limit)
     orders = await cursor.to_list(limit)
     for o in orders:
         o["id"] = o["_id"]
@@ -130,3 +168,110 @@ async def get_order_by_id(order_id: str) -> Optional[Dict[str, Any]]:
     if doc:
         doc["id"] = doc["_id"]
     return doc
+
+
+async def _create_return_tx(data: ReturnCreate, created_by: Optional[str] = None) -> Dict[str, Any]:
+    """Customer return against an earlier sale (SRS UC-04, FR-03).
+
+    Restores stock, reduces the customer's khata by the returned value (after the
+    order's discount share), and refunds any remainder from the chosen wallet.
+    The same client_id is never applied twice.
+    """
+    from app.services.customer_service import get_customer_by_id
+    db = get_database()
+    if data.client_id:
+        existing = await db["returns"].find_one({"client_id": data.client_id})
+        if existing:
+            existing["id"] = existing["_id"]
+            existing["duplicate"] = True
+            return existing
+
+    order = await db["orders"].find_one({"_id": data.order_id})
+    if not order:
+        raise LookupError("Order not found.")
+    if not data.lines:
+        raise ValueError("Select at least one item to return.")
+    wallet = (data.refund_wallet or "cash").lower()
+    if wallet not in WALLETS:
+        raise ValueError(f"Unknown wallet '{data.refund_wallet}'.")
+
+    line_items = [dict(l) for l in order.get("line_items", [])]
+    subtotal = float(order.get("subtotal") or sum(l.get("line_total", 0.0) for l in line_items))
+    discount_factor = (1.0 - float(order.get("discount", 0.0)) / subtotal) if subtotal > 0 else 1.0
+
+    # Validate every line before changing anything
+    planned = []
+    for rl in data.lines:
+        if rl.quantity <= 0:
+            raise ValueError("Return quantity must be greater than zero.")
+        line = next((l for l in line_items if l.get("product_id") == rl.product_id), None)
+        if not line:
+            raise ValueError(f"Product '{rl.product_id}' is not on this order.")
+        returnable = float(line.get("quantity", 0.0)) - float(line.get("returned_quantity", 0.0))
+        if rl.quantity > returnable + 1e-9:
+            raise ValueError(f"Only {returnable:g} of {line.get('product_name', 'this item')} can still be returned.")
+        planned.append((line, rl.quantity))
+
+    total_value = 0.0
+    lines_out = []
+    for line, qty in planned:
+        value = round(qty * float(line.get("unit_price", 0.0)) * discount_factor, 2)
+        total_value += value
+        line["returned_quantity"] = float(line.get("returned_quantity", 0.0)) + qty
+        lines_out.append({
+            "product_id": line["product_id"], "product_name": line.get("product_name"),
+            "quantity": qty, "unit_price": line.get("unit_price", 0.0),
+            "buying_price": line.get("buying_price", 0.0), "value": value,
+        })
+    total_value = round(total_value, 2)
+
+    customer = await get_customer_by_id(order["customer_id"]) if order.get("customer_id") else None
+    credit = round(min(total_value, max(0.0, float(customer.get("balance_due", 0.0)))), 2) if customer else 0.0
+    refund = round(total_value - credit, 2)
+
+    for line, qty in planned:
+        await adjust_stock(product_id=str(line["product_id"]), quantity_change=float(qty), reason="Customer return")
+    await db["orders"].update_one(
+        {"_id": order["_id"]},
+        {"$set": {"line_items": line_items}, "$inc": {"total_returned": total_value}},
+    )
+    if credit > 0:
+        await db["customers"].update_one(
+            {"_id": customer["id"]},
+            {"$inc": {"balance_due": -credit}, "$set": {"updated_at": utc_now_iso()}},
+        )
+
+    doc = {
+        "_id": str(uuid.uuid4()),
+        "client_id": data.client_id,
+        "order_id": order["_id"],
+        "invoice_no": order.get("invoice_no"),
+        "customer_id": order.get("customer_id"),
+        "lines": lines_out,
+        "total_value": total_value,
+        "credit_adjustment": credit,
+        "cash_refund": refund,
+        "wallet": wallet,
+        "note": data.note,
+        "created_by": created_by,
+        "created_at": utc_now_iso(),
+    }
+    await db["returns"].insert_one(doc)
+    doc["id"] = doc["_id"]
+    return doc
+
+
+async def get_returns(order_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    db = get_database()
+    docs = await db["returns"].find({"order_id": order_id} if order_id else {}).sort("created_at", -1).to_list(1000)
+    for d in docs:
+        d["id"] = d["_id"]
+    return docs
+
+async def create_order(*args, **kwargs) -> Dict[str, Any]:
+    """Sale: stock, khata, invoice number, and order record together. Runs as one database transaction."""
+    return await run_transaction(_create_order_tx, *args, **kwargs)
+
+async def create_return(*args, **kwargs) -> Dict[str, Any]:
+    """Customer return: stock, order lines, khata, and refund together. Runs as one database transaction."""
+    return await run_transaction(_create_return_tx, *args, **kwargs)

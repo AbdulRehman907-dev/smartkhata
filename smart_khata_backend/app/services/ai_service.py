@@ -248,15 +248,9 @@ def transcribe_audio_file(audio_file_path: str) -> str:
     except Exception:
         pass
 
-    fname = os.path.basename(audio_file_path).lower()
-    if "payment" in fname or "ali" in fname:
-        return "Muhammad Ali ne 500 rupay jamah karwaye"
-    elif "stock" in fname or "chawal" in fname:
-        return "chawal ka stock check karo"
-    elif "sale" in fname or "order" in fname:
-        return "Muhammad Ali ko 2 kilo chawal credit per becho"
-
-    return "Ali ne 500 rupay jamah karwaye"
+    # Never invent a command: if no recogniser produced text, report the failure
+    # so the user can repeat it or use the touch screen (SRS FR-14).
+    raise RuntimeError("Speech could not be recognised. Please speak again or use the touch screen.")
 
 
 def _matches_any(text: str, keywords: List[str]) -> bool:
@@ -266,7 +260,20 @@ def _matches_any(text: str, keywords: List[str]) -> bool:
 # ---------------------------------------------------------------------------
 # Main Commercial-Grade Intent Classifier & Ledger Engine
 # ---------------------------------------------------------------------------
-async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+# Intents an employee may use (SRS Table 4.16 / FR-05). Everything else is owner-only.
+EMPLOYEE_INTENTS = {"check_stock", "check_price", "record_sale", "mark_attendance", "calculate_change", "unknown"}
+# Intents that change stock, money, or staff records and must be confirmed first.
+MUTATING_INTENTS = {"supplier_payment", "add_expense", "record_payment", "add_customer", "add_product",
+                    "add_stock", "mark_attendance", "pay_salary", "record_sale"}
+
+
+async def classify_and_execute_intent(
+    text: str,
+    context: Optional[Dict[str, Any]] = None,
+    user: Optional[Dict[str, Any]] = None,
+    execute: bool = False,
+    action_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Commercial-grade Multilingual Kiryana Voice NLP Engine with:
     - Multi-item compound sales & credit khata
@@ -284,11 +291,12 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
     if context and context.get("pending_intent"):
         pending = context["pending_intent"]
         if pending == "ASK_CUSTOMER_FOR_PAYMENT":
-            text_lower = f"{text_lower} ne {context.get('amount', 500)} rupay diye"
+            raw_text = f"{raw_text} ne {context.get('amount', 500)} rupay diye"
         elif pending == "ASK_PRODUCT_FOR_SALE":
-            text_lower = f"{context.get('customer', 'Ali')} ko {text_lower} becho"
+            raw_text = f"{context.get('customer', 'Ali')} ko {raw_text} becho"
         elif pending == "ASK_QUANTITY":
-            text_lower = f"{context.get('customer', 'Ali')} ko {text_lower} {context.get('product', 'chawal')} becho"
+            raw_text = f"{context.get('customer', 'Ali')} ko {raw_text} {context.get('product', 'chawal')} becho"
+        text_lower = raw_text.lower()
 
     # Fetch master records
     products = await get_products()
@@ -476,19 +484,22 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
         supplier_name = clean_sup if len(clean_sup) >= 2 else "Wholesale Supplier"
 
         entities = {"supplier": supplier_name, "amount": amount, "payment_method": payment_method}
-        needs_confirmation = True
+        needs_confirmation = amount > 0
         confirm_message = f"سپلائر '{supplier_name}' کو Rs. {amount:.0f} ادائیگی درج کریں؟"
-        try:
-            from app.services.cashbook_service import create_expense
-            await create_expense(ExpenseCreate(
-                category="purchases",
-                amount=amount,
-                payment_method=payment_method,
-                note=f"Payment to supplier {supplier_name} via Voice AI"
-            ))
-            reply = f"✅ سپلائر '{supplier_name}' کو Rs. {amount:.0f} کی ادائیگی درج ہو گئی۔"
-        except Exception as ex:
-            reply = f"⚠️ سپلائر ادائیگی ریکارڈ نہیں ہو سکی: {str(ex)}"
+        if not execute:
+            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        else:
+            try:
+                from app.services.cashbook_service import create_expense
+                await create_expense(ExpenseCreate(
+                    category="purchases",
+                    amount=amount,
+                    payment_method=payment_method,
+                    note=f"Payment to supplier {supplier_name} via Voice AI"
+                ))
+                reply = f"✅ سپلائر '{supplier_name}' کو Rs. {amount:.0f} کی ادائیگی درج ہو گئی۔"
+            except Exception as ex:
+                reply = f"⚠️ سپلائر ادائیگی ریکارڈ نہیں ہو سکی: {str(ex)}"
 
     # ──────────────────────────────────────────────────────────────────────
     # 5. ADD_EXPENSE (Utility Bills, Rent, Tea, Petrol, Store Maintenance)
@@ -509,21 +520,24 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
             category = "operations"
 
         entities = {"amount": amount, "category": category, "payment_method": payment_method}
-        needs_confirmation = True
+        needs_confirmation = amount > 0
         confirm_message = f"Rs. {amount:.0f} کا خرچ '{category.upper()}' میں ریکارڈ کریں؟"
 
         if amount > 0:
-            try:
-                from app.services.cashbook_service import create_expense
-                await create_expense(ExpenseCreate(
-                    category=category,
-                    amount=amount,
-                    payment_method=payment_method,
-                    note=f"Voice AI: {raw_text}"
-                ))
-                reply = f"✅ Rs. {amount:.0f} کا خرچ '{category.upper()}' میں کامیابی سے درج کیا گیا۔"
-            except Exception as ex:
-                reply = f"⚠️ خرچ ریکارڈ نہیں ہو سکا: {str(ex)}"
+            if not execute:
+                reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+            else:
+                try:
+                    from app.services.cashbook_service import create_expense
+                    await create_expense(ExpenseCreate(
+                        category=category,
+                        amount=amount,
+                        payment_method=payment_method,
+                        note=f"Voice AI: {raw_text}"
+                    ))
+                    reply = f"✅ Rs. {amount:.0f} کا خرچ '{category.upper()}' میں کامیابی سے درج کیا گیا۔"
+                except Exception as ex:
+                    reply = f"⚠️ خرچ ریکارڈ نہیں ہو سکا: {str(ex)}"
         else:
             reply = "براہ کرم خرچ کی رقم بتائیں۔"
 
@@ -559,21 +573,24 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
         if matched_customer:
             needs_confirmation = True
             confirm_message = f"{matched_customer['name']} سے Rs. {amount:.0f} کی ادائیگی ({payment_method.upper()}) ریکارڈ کریں؟"
-            try:
-                payment_res = await record_customer_payment(CustomerPayment(
-                    customer_id=matched_customer["id"],
-                    amount=amount,
-                    payment_method=payment_method,
-                    note=f"Voice AI: {raw_text}"
-                ))
-                new_bal = payment_res.get("new_balance_due", 0)
-                reply = (
-                    f"✅ Rs. {amount:.0f} کی ادائیگی {matched_customer['name']} کے لیے "
-                    f"{payment_method.upper()} سے ریکارڈ کی گئی۔ "
-                    f"نیا بقایہ: Rs. {new_bal:.0f}۔"
-                )
-            except Exception as ex:
-                reply = f"⚠️ ادائیگی ریکارڈ نہیں ہو سکی: {str(ex)}"
+            if not execute:
+                reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+            else:
+                try:
+                    payment_res = await record_customer_payment(CustomerPayment(
+                        customer_id=matched_customer["id"],
+                        amount=amount,
+                        payment_method=payment_method,
+                        note=f"Voice AI: {raw_text}"
+                    ))
+                    new_bal = payment_res.get("new_balance_due", 0)
+                    reply = (
+                        f"✅ Rs. {amount:.0f} کی ادائیگی {matched_customer['name']} کے لیے "
+                        f"{payment_method.upper()} سے ریکارڈ کی گئی۔ "
+                        f"نیا بقایہ: Rs. {new_bal:.0f}۔"
+                    )
+                except Exception as ex:
+                    reply = f"⚠️ ادائیگی ریکارڈ نہیں ہو سکی: {str(ex)}"
         else:
             entities["customer_found"] = False
             reply = (
@@ -631,19 +648,23 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
             clean_name = "New Customer"
 
         needs_confirmation = True
+        entities = {"name": clean_name, "phone": phone}
         confirm_message = f"نیا کسٹمر '{clean_name}' (فون: {phone}) شامل کریں؟"
-        try:
-            new_cust = await create_customer(CustomerCreate(
-                name=clean_name,
-                phone=phone,
-                address="Local Market",
-                type="regular",
-                opening_balance=0.0
-            ))
-            entities = {"customer_id": new_cust["id"], "name": clean_name, "phone": phone}
-            reply = f"✅ نیا کسٹمر '{clean_name}' (فون: {phone}) کامیابی سے شامل ہو گیا۔"
-        except Exception as ex:
-            reply = f"⚠️ کسٹمر شامل نہیں ہو سکا: {str(ex)}"
+        if not execute:
+            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        else:
+            try:
+                new_cust = await create_customer(CustomerCreate(
+                    name=clean_name,
+                    phone=phone,
+                    address="Local Market",
+                    type="regular",
+                    opening_balance=0.0
+                ))
+                entities = {"customer_id": new_cust["id"], "name": clean_name, "phone": phone}
+                reply = f"✅ نیا کسٹمر '{clean_name}' (فون: {phone}) کامیابی سے شامل ہو گیا۔"
+            except Exception as ex:
+                reply = f"⚠️ کسٹمر شامل نہیں ہو سکا: {str(ex)}"
 
     # ──────────────────────────────────────────────────────────────────────
     # 11. ADD_PRODUCT (Voice Catalog Addition)
@@ -664,22 +685,26 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
         unit = "litre" if "litre" in text_lower or "لیٹر" in text_lower else "kg"
         
         needs_confirmation = True
+        entities = {"product": name_clean, "price": price, "unit": unit}
         confirm_message = f"نیا پروڈکٹ '{name_clean}' (قیمت: Rs. {price:.0f}/{unit}) اسٹور میں شامل کریں؟"
-        try:
-            new_prod = await create_product(ProductCreate(
-                name=name_clean,
-                urdu_name=name_clean,
-                category="General",
-                unit=unit,
-                buying_price=price * 0.85,
-                selling_price=price,
-                current_stock=20.0,
-                low_stock_threshold=5.0
-            ))
-            reply = f"✅ نیا پروڈکٹ '{name_clean}' (قیمت: Rs. {price:.0f}/{unit}) شامل کر دیا گیا۔"
-            entities = {"product": name_clean, "price": price, "unit": unit}
-        except Exception as ex:
-            reply = f"⚠️ پروڈکٹ شامل نہیں ہو سکا: {str(ex)}"
+        if not execute:
+            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        else:
+            try:
+                new_prod = await create_product(ProductCreate(
+                    name=name_clean,
+                    urdu_name=name_clean,
+                    category="General",
+                    unit=unit,
+                    buying_price=price * 0.85,
+                    selling_price=price,
+                    current_stock=20.0,
+                    low_stock_threshold=5.0
+                ))
+                reply = f"✅ نیا پروڈکٹ '{name_clean}' (قیمت: Rs. {price:.0f}/{unit}) شامل کر دیا گیا۔"
+                entities = {"product": name_clean, "price": price, "unit": unit}
+            except Exception as ex:
+                reply = f"⚠️ پروڈکٹ شامل نہیں ہو سکا: {str(ex)}"
 
     # ──────────────────────────────────────────────────────────────────────
     # 12. RESTOCK_LIST (Predictive AI Low Stock / Reorder Suggestions)
@@ -727,37 +752,23 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
             reply = "براہ کرم پروڈکٹ کا نام بتائیں جس کا ریٹ معلوم کرنا ہے۔ (مثال: 'chawal ka rate kya hai')"
 
     # ──────────────────────────────────────────────────────────────────────
-    # 13. CHECK_STOCK (Inventory Stock Quantity & Low-Stock Alerts)
+    # 13. ADD_STOCK (Stock Inwards / Inventory Addition)
+    # MUST be checked before CHECK_STOCK to avoid 'stock' keyword collision
     # ──────────────────────────────────────────────────────────────────────
     elif _matches_any(text_lower, [
-        "stock", "available", "bacha", "bache", "kitna stock", "اسٹاک", "سٹاک",
-        "check_stock", "مال کتنا", "بچا ہے", "کتنا بچا", "اسٹاک چیک", "سٹاک چیک", "کتنا ہے", "کتنی ہے", "موجود ہے", "مال ہے"
-    ]) and not _matches_any(text_lower, ["becho", "sell", "de do", "do", "udhaar", "diye", "paid", "khata", "کھاتہ", "کھاتا", "کھاتے", "ادھار", "بیچو", "دو", "rate", "ریٹ", "قیمت"]):
-        intent = "check_stock"
-        if multi_line_items:
-            stock_reports = []
-            for prod, _ in multi_line_items:
-                stk = prod.get("current_stock", 0)
-                unit = prod.get("unit", "unit")
-                threshold = prod.get("low_stock_threshold", 5)
-                status = "⚠️ کم اسٹاک" if stk <= threshold else "✅ کافی اسٹاک"
-                stock_reports.append(f"{prod['name']}: {stk:.1f} {unit} ({status})")
-            entities = {"products": [p[0]["name"] for p in multi_line_items]}
-            reply = "\n".join(stock_reports)
-        else:
-            low = [p for p in products if p.get("current_stock", 0) <= p.get("low_stock_threshold", 5)]
-            entities = {"total_products": len(products), "low_stock_count": len(low)}
-            reply = f"کل {len(products)} پروڈکٹس۔ {len(low)} پروڈکٹس کا اسٹاک کم ہے۔"
-
-    # ──────────────────────────────────────────────────────────────────────
-    # 14. ADD_STOCK (Stock Inwards / Inventory Addition)
-    # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "add_stock", "stock add", "bharo", "mila do", "اسٹاک اضافہ", "اسٹاک ڈالو",
-        "شامل کرو مال", "بھرو", "اضافہ", "نواں مال"
+        "add_stock", "stock add", "add stock", "bharo", "bhro", "mila do", "اسٹاک اضافہ", "اسٹاک ڈالو",
+        "شامل کرو مال", "بھرو", "اضافہ", "نواں مال", "سٹاک ڈالو", "سٹاک اضافہ", "مال ڈالو"
     ]):
         intent = "add_stock"
         if multi_line_items:
+            needs_confirmation = True
+            confirm_message = "اسٹاک میں اضافہ کریں؟ " + ", ".join(
+                f"{p['name']}: +{q:.1f} {p.get('unit', '')}" for p, q in multi_line_items
+            )
+        if multi_line_items and not execute:
+            entities = {"items": [f"{p['name']}: +{q:.1f}" for p, q in multi_line_items]}
+            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        elif multi_line_items:
             added_reports = []
             for prod, qty in multi_line_items:
                 try:
@@ -775,6 +786,29 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
             reply = "براہ کرم پروڈکٹ کا نام اور مقدار بتائیں تاکہ اسٹاک میں اضافہ ہو سکے۔"
 
     # ──────────────────────────────────────────────────────────────────────
+    # 14. CHECK_STOCK (Inventory Stock Quantity & Low-Stock Alerts)
+    # ──────────────────────────────────────────────────────────────────────
+    elif _matches_any(text_lower, [
+        "stock", "available", "bacha", "bache", "kitna stock", "اسٹاک", "سٹاک",
+        "check_stock", "مال کتنا", "بچا ہے", "کتنا بچا", "اسٹاک چیک", "سٹاک چیک", "کتنا ہے", "کتنی ہے", "موجود ہے", "مال ہے"
+    ]) and not _matches_any(text_lower, ["becho", "sell", "de do", "do", "udhaar", "diye", "paid", "khata", "کھاتہ", "کھاتا", "کھاتے", "ادھار", "بیچو", "دو", "rate", "ریٹ", "قیمت", "bharo", "bhro", "add", "daalo", "dalo", "بھرو", "ڈالو", "اضافہ"]):
+        intent = "check_stock"
+        if multi_line_items:
+            stock_reports = []
+            for prod, _ in multi_line_items:
+                stk = prod.get("current_stock", 0)
+                unit = prod.get("unit", "unit")
+                threshold = prod.get("low_stock_threshold", 5)
+                status = "⚠️ کم اسٹاک" if stk <= threshold else "✅ کافی اسٹاک"
+                stock_reports.append(f"{prod['name']}: {stk:.1f} {unit} ({status})")
+            entities = {"products": [p[0]["name"] for p in multi_line_items]}
+            reply = "\n".join(stock_reports)
+        else:
+            low = [p for p in products if p.get("current_stock", 0) <= p.get("low_stock_threshold", 5)]
+            entities = {"total_products": len(products), "low_stock_count": len(low)}
+            reply = f"کل {len(products)} پروڈکٹس۔ {len(low)} پروڈکٹس کا اسٹاک کم ہے۔"
+
+    # ──────────────────────────────────────────────────────────────────────
     # 15. MARK_ATTENDANCE (Employee Attendance)
     # ──────────────────────────────────────────────────────────────────────
     elif _matches_any(text_lower, [
@@ -782,25 +816,35 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
         "attendance", "حاضر", "غیر حاضر", "حاضری", "چھٹی", "آیا", "نہیں آیا", "حاضری لگاؤ"
     ]) or (matched_employee and _matches_any(text_lower, ["lagao", "لگاؤ", "mark"])):
         intent = "mark_attendance"
-        emp_to_mark = matched_employee or (employees[0] if employees else None)
+        self_ref = _matches_any(text_lower, ["mujhe", "meri", "main", "mera", "مجھے", "میری", "میں"])
+        emp_to_mark = matched_employee
+        if not emp_to_mark and user and user.get("role") == "employee" and user.get("employee_id"):
+            emp_to_mark = next((e for e in employees if e.get("id") == user["employee_id"]), None)
+        if not emp_to_mark and self_ref is False and len(employees) == 1:
+            emp_to_mark = employees[0]
         if emp_to_mark:
             status = (
                 "absent"
                 if _matches_any(text_lower, ["absent", "ghair", "nahi aya", "غیر حاضر", "چھٹی"])
                 else "present"
             )
-            entities = {"person": emp_to_mark["name"], "status": status}
+            entities = {"person": emp_to_mark["name"], "status": status, "employee_id": emp_to_mark.get("id")}
             from datetime import datetime, timezone
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            try:
-                await mark_attendance(AttendanceMark(
-                    employee_id=emp_to_mark["id"],
-                    date=today_str,
-                    status=status
-                ))
-                reply = f"✅ {emp_to_mark['name']} کی حاضری آج '{status.upper()}' درج کی گئی۔"
-            except Exception as ex:
-                reply = f"⚠️ حاضری ناکام: {str(ex)}"
+            needs_confirmation = True
+            confirm_message = f"{emp_to_mark['name']} کی آج کی حاضری '{status.upper()}' درج کریں؟"
+            if not execute:
+                reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+            else:
+                try:
+                    await mark_attendance(AttendanceMark(
+                        employee_id=emp_to_mark["id"],
+                        date=today_str,
+                        status=status
+                    ), actor=user)
+                    reply = f"✅ {emp_to_mark['name']} کی حاضری آج '{status.upper()}' درج کی گئی۔"
+                except Exception as ex:
+                    reply = f"⚠️ حاضری ناکام: {str(ex)}"
         else:
             reply = "ملازم کا نام بتائیں جس کی حاضری لگانی ہے۔"
 
@@ -813,19 +857,22 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
         intent = "pay_salary"
         target = matched_employee["name"] if matched_employee else "Employee"
         entities = {"person": target, "amount": amount, "payment_method": payment_method}
-        needs_confirmation = True
+        needs_confirmation = amount > 0
         confirm_message = f"{target} کو Rs. {amount:.0f} تنخواہ ({payment_method.upper()}) ادا کریں؟"
-        try:
-            from app.services.cashbook_service import create_expense
-            await create_expense(ExpenseCreate(
-                category="salaries",
-                amount=amount,
-                payment_method=payment_method,
-                note=f"Salary paid to {target} via Voice AI"
-            ))
-            reply = f"✅ {target} کو Rs. {amount:.0f} تنخواہ ادا کی گئی۔"
-        except Exception as ex:
-            reply = f"⚠️ تنخواہ ریکارڈ نہیں ہو سکی: {str(ex)}"
+        if not execute:
+            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        else:
+            try:
+                from app.services.cashbook_service import create_expense
+                await create_expense(ExpenseCreate(
+                    category="salaries",
+                    amount=amount,
+                    payment_method=payment_method,
+                    note=f"Salary paid to {target} via Voice AI"
+                ))
+                reply = f"✅ {target} کو Rs. {amount:.0f} تنخواہ ادا کی گئی۔"
+            except Exception as ex:
+                reply = f"⚠️ تنخواہ ریکارڈ نہیں ہو سکی: {str(ex)}"
 
     # ──────────────────────────────────────────────────────────────────────
     # 17. RECORD_SALE / UDHAAR (Single & Multi-Item Sales / Credit Khata)
@@ -890,20 +937,23 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
                 f"{cust_name} کے لیے {', '.join(item_descriptions)} (Rs. {final_total:.0f}{disc_text}) فروخت ریکارڈ کریں؟"
             )
 
-            try:
-                order_res = await create_order(OrderCreate(
-                    line_items=order_line_items,
-                    discount=discount,
-                    payment_method=sale_method,
-                    amount_paid_now=0.0 if is_credit else final_total,
-                    customer_id=matched_customer["id"] if matched_customer else None,
-                    client_id=f"voice_sale_{len(order_line_items)}_{multi_line_items[0][0]['id'][:4]}"
-                ))
-                items_str = ', '.join(item_descriptions)
-                cust_info = f" ({matched_customer['name']} کے کھاتے میں درج)" if matched_customer and is_credit else ""
-                reply = f"✅ فروخت کا آرڈر مکمل ہوا{cust_info}! آئٹمز: {items_str}۔ کل بل: Rs. {final_total:.0f}{disc_text}۔"
-            except Exception as ex:
-                reply = f"⚠️ آرڈر ریکارڈ نہیں ہو سکا: {str(ex)}"
+            if not execute:
+                reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+            else:
+                try:
+                    order_res = await create_order(OrderCreate(
+                        line_items=order_line_items,
+                        discount=discount,
+                        payment_method=sale_method,
+                        amount_paid_now=0.0 if is_credit else final_total,
+                        customer_id=matched_customer["id"] if matched_customer else None,
+                        client_id=f"voice_{action_id}" if action_id else None
+                    ), created_by=(user or {}).get("_id"))
+                    items_str = ', '.join(item_descriptions)
+                    cust_info = f" ({matched_customer['name']} کے کھاتے میں درج)" if matched_customer and is_credit else ""
+                    reply = f"✅ فروخت کا آرڈر مکمل ہوا{cust_info}! آئٹمز: {items_str}۔ کل بل: Rs. {final_total:.0f}{disc_text}۔"
+                except Exception as ex:
+                    reply = f"⚠️ آرڈر ریکارڈ نہیں ہو سکا: {str(ex)}"
         else:
             reply = "براہ کرم پروڈکٹ کا نام اور مقدار بتائیں تاکہ فروخت درج ہو سکے۔"
 
@@ -926,8 +976,26 @@ async def classify_and_execute_intent(text: str, context: Optional[Dict[str, Any
             "• 'Bijli ka bill 2000 rupay' (دکان کا خرچہ)"
         )
 
+    intent = intent.lower()
+    role = (user or {}).get("role", "owner")
+    if role == "employee":
+        refused = intent not in EMPLOYEE_INTENTS
+        if intent == "mark_attendance" and entities.get("employee_id") != (user or {}).get("employee_id"):
+            refused = True
+        if intent == "mark_attendance" and entities.get("status") != "present":
+            refused = True
+        if refused:
+            return {
+                "intent": intent, "entities": {}, "raw_text": raw_text,
+                "reply": "⛔ یہ کمانڈ صرف دکان کے مالک کے لیے ہے۔ (This command is for the shop owner only.)",
+                "needs_confirmation": False, "confirm_message": None, "whatsapp_url": None,
+                "phone_url": None, "follow_up_prompt": None, "refused": True,
+            }
+    if intent not in MUTATING_INTENTS:
+        needs_confirmation = False
+
     return {
-        "intent": intent.lower(),
+        "intent": intent,
         "entities": entities,
         "reply": reply,
         "raw_text": raw_text,

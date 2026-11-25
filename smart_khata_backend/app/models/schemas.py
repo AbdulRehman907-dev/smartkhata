@@ -10,7 +10,9 @@ class UserRegister(BaseModel):
     username: str
     password: str
     name: str
-    role: str = "owner" # owner or employee
+    # Registration always creates a new shop and its owner account (SRS UC-01).
+    # Employee accounts are created by the owner through /api/employees.
+    role: str = "owner"
     employee_id: Optional[str] = None
     store_name: Optional[str] = None
     store_type: Optional[str] = "Kiryana / General Store"
@@ -28,6 +30,8 @@ class TokenResponse(BaseModel):
     username: str
     name: str
     store_name: Optional[str] = "Smart Khata Store"
+    shop_id: Optional[str] = None
+    employee_id: Optional[str] = None
 
 # Product & Stock
 class ProductCreate(BaseModel):
@@ -95,6 +99,7 @@ class PurchaseOrderCreate(BaseModel):
     line_items: List[POLineItem]
     amount_paid_now: float = 0.0
     date: Optional[str] = None
+    wallet: Optional[str] = "cash" # wallet the amount paid now came from
 
 # Customer & Khata
 class CustomerCreate(BaseModel):
@@ -103,12 +108,14 @@ class CustomerCreate(BaseModel):
     address: Optional[str] = ""
     type: Optional[str] = "regular" # regular, farmer, business
     opening_balance: Optional[float] = 0.0
+    credit_limit: Optional[float] = 0.0 # 0 = no limit
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
     address: Optional[str] = None
     type: Optional[str] = None
+    credit_limit: Optional[float] = None
 
 class CustomerResponse(BaseModel):
     id: str
@@ -117,6 +124,7 @@ class CustomerResponse(BaseModel):
     address: Optional[str] = ""
     type: Optional[str] = "regular"
     balance_due: float = 0.0
+    credit_limit: Optional[float] = 0.0
     updated_at: Optional[str] = ""
 
 class CustomerPayment(BaseModel):
@@ -125,6 +133,7 @@ class CustomerPayment(BaseModel):
     payment_method: str = "cash" # cash, jazzcash, easypaisa, nayapay, bank
     note: Optional[str] = "Khata payment received"
     date: Optional[str] = None
+    client_id: Optional[str] = None
 
 # Orders & Sales
 class OrderLineItem(BaseModel):
@@ -138,6 +147,7 @@ class OrderCreate(BaseModel):
     amount_paid_now: float = 0.0
     customer_id: Optional[str] = None
     client_id: Optional[str] = None
+    wallet: Optional[str] = None # wallet that received the amount paid now (credit/partial sales)
 
 class OrderResponse(BaseModel):
     id: str
@@ -152,6 +162,20 @@ class OrderResponse(BaseModel):
     customer_name: Optional[str] = None
     created_at: str
     client_id: Optional[str] = None
+    invoice_no: Optional[int] = None
+    wallet: Optional[str] = None
+    total_returned: Optional[float] = 0.0
+
+class ReturnLine(BaseModel):
+    product_id: str
+    quantity: float
+
+class ReturnCreate(BaseModel):
+    order_id: str
+    lines: List[ReturnLine]
+    refund_wallet: str = "cash"
+    client_id: Optional[str] = None
+    note: Optional[str] = None
 
 # Employees, Attendance, Payroll
 class EmployeeCreate(BaseModel):
@@ -197,20 +221,25 @@ class LeaveRequestResponse(BaseModel):
     start_date: str
     end_date: str
     days_requested: int
-    status: str # pending, approved, rejected
+    paid_days: Optional[int] = None
+    unpaid_days: Optional[int] = None
+    status: str # approved (recorded by the owner)
     reason: str
     created_at: str
 
 class AttendanceMark(BaseModel):
     employee_id: str
     date: str # YYYY-MM-DD
-    status: str # present, absent, half_day, leave
+    status: str # present, absent, half_day, leave, off
+    leave_type: Optional[str] = None # casual or sick (for status leave)
 
 class AttendanceResponse(BaseModel):
     id: str
     employee_id: str
     date: str
     status: str
+    leave_type: Optional[str] = None
+    is_paid: Optional[bool] = None
     updated_at: Optional[str] = ""
 
 class PayrollRunRequest(BaseModel):
@@ -226,15 +255,27 @@ class EmployeePayrollLine(BaseModel):
     absence_days: float
     half_days: float
     calculated_salary: float
+    present_days: Optional[float] = 0
+    paid_leave_days: Optional[float] = 0
+    unpaid_leave_days: Optional[float] = 0
+    off_days: Optional[float] = 0
+    unmarked_days: Optional[int] = 0
+    deductions: Optional[float] = 0
 
 class PayrollRunResponse(BaseModel):
     id: str
     month: str
     lines: List[EmployeePayrollLine]
     total_payout: float
+    status: str = "calculated" # calculated, finalized, paid
     paid: bool = False
     paid_at: Optional[str] = None
+    paid_wallet: Optional[str] = None
+    finalized_at: Optional[str] = None
     created_at: str
+
+class PayrollPayRequest(BaseModel):
+    wallet: str = "cash"
 
 # CashBook & Expenses
 class ExpenseCreate(BaseModel):
@@ -243,9 +284,18 @@ class ExpenseCreate(BaseModel):
     payment_method: str = "cash" # cash, jazzcash, easypaisa, nayapay, bank
     note: str
     date: Optional[str] = None
+    override: bool = False # owner allows an expense larger than the wallet balance
+    client_id: Optional[str] = None
 
 class ExpenseResponse(ExpenseCreate):
     id: str
+
+class WalletTransferCreate(BaseModel):
+    from_wallet: str
+    to_wallet: str
+    amount: float
+    note: Optional[str] = None
+    override: bool = False
 
 class CashBookEntry(BaseModel):
     type: str # inflow, outflow
@@ -318,6 +368,11 @@ class VoiceIntentResponse(BaseModel):
     whatsapp_url: Optional[str] = None
     phone_url: Optional[str] = None
     follow_up_prompt: Optional[str] = None
+    action_token: Optional[str] = None
+    refused: Optional[bool] = False
+
+class VoiceConfirmRequest(BaseModel):
+    action_token: str
 
 # Offline Sync & Backup
 class SyncPullResponse(BaseModel):
@@ -330,6 +385,9 @@ class SyncPullResponse(BaseModel):
 class SyncPushPayload(BaseModel):
     orders: List[OrderCreate] = []
     attendance: List[AttendanceMark] = []
+    khata_payments: List[CustomerPayment] = []
+    returns: List[ReturnCreate] = []
+    expenses: List[ExpenseCreate] = []
 
 class SyncPushItemResult(BaseModel):
     client_id: Optional[str] = None
@@ -342,8 +400,11 @@ class SyncPushResponse(BaseModel):
     results: List[SyncPushItemResult]
 
 class BackupExportData(BaseModel):
-    version: str = "1.0"
+    version: str = "1.1"
     exported_at: str
+    shop_id: Optional[str] = None
+    checksum: Optional[str] = None
+    counts: Optional[dict] = None
     products: List[dict]
     suppliers: List[dict]
     customers: List[dict]

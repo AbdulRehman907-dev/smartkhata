@@ -20,6 +20,8 @@ class SyncScreen extends StatefulWidget {
 class _SyncScreenState extends State<SyncScreen> {
   int _pendingOrdersCount = 0;
   int _pendingAttendanceCount = 0;
+  int _pendingOtherCount = 0;
+  List<Map<String, dynamic>> _failed = [];
   bool _isSyncing = false;
   String? _syncMessage;
 
@@ -32,10 +34,17 @@ class _SyncScreenState extends State<SyncScreen> {
   Future<void> _loadPendingCounts() async {
     final orders = await DatabaseHelper.instance.getPendingOrders();
     final att = await DatabaseHelper.instance.getPendingAttendance();
+    int other = 0;
+    for (final t in DatabaseHelper.queueTables) {
+      other += (await DatabaseHelper.instance.getQueued(t)).length;
+    }
+    final failed = await DatabaseHelper.instance.getFailedRecords();
     if (!mounted) return;
     setState(() {
       _pendingOrdersCount = orders.length;
       _pendingAttendanceCount = att.length;
+      _pendingOtherCount = other;
+      _failed = failed;
     });
   }
 
@@ -50,7 +59,9 @@ class _SyncScreenState extends State<SyncScreen> {
       final res = await syncManager.performSync();
       if (!mounted) return;
       setState(() {
-        _syncMessage = 'Sync Complete! Pushed ${res['pushed_orders']} orders & ${res['pushed_attendance']} attendance records.';
+        _syncMessage = 'Sync complete: ${res['pushed_orders']} orders, ${res['pushed_attendance']} attendance, '
+            '${res['pushed_other'] ?? 0} payments/returns/expenses sent'
+            '${(res['failed'] ?? 0) > 0 ? ' • ${res['failed']} rejected (see below)' : ''}.';
         _isSyncing = false;
       });
       _loadPendingCounts();
@@ -119,7 +130,7 @@ class _SyncScreenState extends State<SyncScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: AppConstants.charcoal),
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           children: [
@@ -153,6 +164,8 @@ class _SyncScreenState extends State<SyncScreen> {
                       _buildQueueTile('Queued Orders', '$_pendingOrdersCount'),
                       Container(height: 40, width: 1, color: AppConstants.softBorder),
                       _buildQueueTile('Queued Attendance', '$_pendingAttendanceCount'),
+                      Container(height: 40, width: 1, color: AppConstants.softBorder),
+                      _buildQueueTile('Payments & Expenses', '$_pendingOtherCount'),
                     ],
                   ),
                 ],
@@ -200,6 +213,60 @@ class _SyncScreenState extends State<SyncScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
+            ),
+            if (_failed.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Rejected by server (${_failed.length})',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.alertRed)),
+              ),
+              const SizedBox(height: 8),
+              for (final f in _failed) _buildFailedTile(f),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const _tableLabels = {
+    'pending_orders': 'Order',
+    'pending_khata': 'Khata payment',
+    'pending_returns': 'Return',
+    'pending_expenses': 'Expense',
+  };
+
+  Widget _buildFailedTile(Map<String, dynamic> f) {
+    final table = f['table'] as String;
+    final cid = f['client_id'].toString();
+    return Card(
+      color: AppConstants.surfaceWhite,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppConstants.softBorder),
+      ),
+      child: ListTile(
+        title: Text('${_tableLabels[table] ?? table} • ${f['created_at'].toString().substring(0, 16).replaceFirst('T', ' ')}',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+        subtitle: Text(f['error']?.toString() ?? '', style: const TextStyle(color: AppConstants.alertRed, fontSize: 12)),
+        trailing: Wrap(
+          spacing: 4,
+          children: [
+            TextButton(
+              onPressed: () async {
+                await DatabaseHelper.instance.retryQueued(table, cid);
+                await _loadPendingCounts();
+              },
+              child: const Text('RETRY'),
+            ),
+            TextButton(
+              onPressed: () async {
+                await DatabaseHelper.instance.removeQueued(table, cid);
+                await _loadPendingCounts();
+              },
+              child: const Text('DISCARD', style: TextStyle(color: AppConstants.alertRed)),
             ),
           ],
         ),

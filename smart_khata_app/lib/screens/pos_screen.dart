@@ -6,6 +6,7 @@ import '../core/constants.dart';
 import '../models/product.dart';
 import '../models/customer.dart';
 import '../core/database_helper.dart';
+import '../core/receipt_helper.dart';
 
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
@@ -18,6 +19,7 @@ class _PosScreenState extends State<PosScreen> {
   List<Product> _availableProducts = [];
   List<Customer> _customers = [];
   final Map<String, double> _cartQuantities = {};
+  final TextEditingController _searchController = TextEditingController();
   
   String _paymentMethod = 'cash'; // cash, credit, partial
   Customer? _selectedCustomer;
@@ -31,20 +33,55 @@ class _PosScreenState extends State<PosScreen> {
     _loadData();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<Product> get _filteredProducts {
+    final query = _searchController.text.trim().toLowerCase();
+    if (query.isEmpty) return _availableProducts;
+    return _availableProducts.where((p) {
+      final name = p.name.toLowerCase();
+      final urdu = (p.urduName ?? '').toLowerCase();
+      final cat = (p.category ?? '').toLowerCase();
+      final id = p.id.toLowerCase();
+      return name.contains(query) || urdu.contains(query) || cat.contains(query) || id.contains(query);
+    }).toList();
+  }
+
   Future<void> _loadData() async {
+    // 1. Immediately load local SQLite cache (zero latency offline support)
+    try {
+      final cachedProds = await DatabaseHelper.instance.getCachedProducts();
+      final cachedCusts = await DatabaseHelper.instance.getCachedCustomers();
+      if ((cachedProds.isNotEmpty || cachedCusts.isNotEmpty) && mounted) {
+        setState(() {
+          if (cachedProds.isNotEmpty) _availableProducts = cachedProds;
+          if (cachedCusts.isNotEmpty) _customers = cachedCusts;
+        });
+      }
+    } catch (_) {}
+
+    // 2. Fetch live updates from API and refresh SQLite cache
     try {
       final client = ApiClient();
       final pData = await client.get('/products');
       final cData = await client.get('/customers');
       if (pData is List && cData is List) {
+        final prods = pData.map((p) => Product.fromJson(p)).toList();
+        final custs = cData.map((c) => Customer.fromJson(c)).toList();
         if (!mounted) return;
         setState(() {
-          _availableProducts = pData.map((p) => Product.fromJson(p)).toList();
-          _customers = cData.map((c) => Customer.fromJson(c)).toList();
+          _availableProducts = prods;
+          _customers = custs;
         });
+        await DatabaseHelper.instance.saveProducts(prods);
+        await DatabaseHelper.instance.saveCustomers(custs);
       }
     } catch (e) {
-      // Handle offline or fallback
+      // Offline fallback: cached data is already active
     }
   }
 
@@ -62,6 +99,121 @@ class _PosScreenState extends State<PosScreen> {
   double get _total => (_subtotal - _discount).clamp(0.0, double.infinity);
   double get _totalAmount => _total;
 
+  void _showReceiptDialog(Map<String, dynamic> orderData) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppConstants.surfaceWhite,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final total = (orderData['total_amount'] ?? 0.0).toDouble();
+        final orderId = orderData['id'] ?? 'ORD-####';
+        final isKhata = (orderData['amount_added_to_khata'] ?? 0.0) > 0;
+        final custName = orderData['customer_name'] ?? 'Walk-in Customer';
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(
+                    color: AppConstants.softGreenChip,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check_circle_rounded, color: AppConstants.deepEmerald, size: 36),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Sale Recorded! / فروخت درج ہو گئی',
+                  style: GoogleFonts.instrumentSerif(
+                    color: AppConstants.charcoal,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '$orderId • Rs. ${total.toStringAsFixed(0)}',
+                  style: const TextStyle(
+                    color: AppConstants.textMuted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (isKhata) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppConstants.softRedChip,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Khata: $custName (Rs. ${(orderData['amount_added_to_khata'] as num).toStringAsFixed(0)})',
+                      style: const TextStyle(color: AppConstants.alertRed, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                // WhatsApp Share Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      ReceiptHelper.shareReceipt(context, orderData);
+                    },
+                    icon: const Icon(Icons.share, color: Colors.white, size: 20),
+                    label: const Text(
+                      'Share Receipt on WhatsApp (واٹس ایپ رسید)',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      elevation: 0,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                // Thermal Print Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      ReceiptHelper.printReceiptPdf(orderData);
+                    },
+                    icon: const Icon(Icons.print_rounded, color: AppConstants.deepEmerald, size: 20),
+                    label: const Text(
+                      'Print Thermal Receipt (پرنٹ رسید)',
+                      style: TextStyle(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: AppConstants.deepEmerald),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('New Sale (نئی فروخت)', style: TextStyle(color: AppConstants.textMuted, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _submitOrder() async {
     if (_cartQuantities.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -73,6 +225,14 @@ class _PosScreenState extends State<PosScreen> {
     if ((_paymentMethod == 'credit' || _paymentMethod == 'partial') && _selectedCustomer == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select a customer for Khata credit ledger.'), backgroundColor: AppConstants.alertRed),
+      );
+      return;
+    }
+
+    // SRS: a partial payment is more than 0 and not more than the total.
+    if (_paymentMethod == 'partial' && (_amountPaidNow <= 0 || _amountPaidNow > _totalAmount)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter an amount paid now that is more than 0 and not more than the total.'), backgroundColor: AppConstants.alertRed),
       );
       return;
     }
@@ -94,15 +254,24 @@ class _PosScreenState extends State<PosScreen> {
     }
 
     final clientId = 'order_${DateTime.now().millisecondsSinceEpoch}';
+    final orderId = 'ORD-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final amountPaid = _paymentMethod == 'cash' ? _totalAmount : (_paymentMethod == 'partial' ? _amountPaidNow : 0.0);
+    final amountKhata = _paymentMethod == 'credit' ? _totalAmount : (_paymentMethod == 'partial' ? (_totalAmount - _amountPaidNow) : 0.0);
+
     final payload = {
+      'id': orderId,
       'line_items': lineItems,
       'subtotal': _subtotal,
       'discount': _discount,
       'total_amount': _totalAmount,
       'payment_method': _paymentMethod,
       'customer_id': _selectedCustomer?.id,
+      'customer_name': _selectedCustomer?.name ?? 'Walk-in Customer',
+      'customer_phone': _selectedCustomer?.phone,
       'client_id': clientId,
-      'amount_paid_now': _paymentMethod == 'cash' ? _totalAmount : (_paymentMethod == 'partial' ? _amountPaidNow : 0.0),
+      'amount_paid_now': amountPaid,
+      'amount_added_to_khata': amountKhata,
+      'created_at': DateTime.now().toIso8601String(),
     };
 
     try {
@@ -110,36 +279,26 @@ class _PosScreenState extends State<PosScreen> {
       await client.post('/orders', payload);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Order & Khata Invoice recorded successfully!'), backgroundColor: AppConstants.deepEmerald),
-      );
-
       setState(() {
         _cartQuantities.clear();
         _discount = 0.0;
         _amountPaidNow = 0.0;
         _isSubmitting = false;
       });
+      _showReceiptDialog(payload);
       _loadData();
     } catch (e) {
       // OFFLINE QUEUING: Store in SQLite pending queue
       await DatabaseHelper.instance.queueOfflineOrder(clientId, jsonEncode(payload));
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Network offline: Order saved locally to SQLite queue for background sync.'),
-          backgroundColor: AppConstants.mutedTerracotta,
-        ),
-      );
-
       setState(() {
         _cartQuantities.clear();
         _isSubmitting = false;
       });
+      _showReceiptDialog(payload);
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -153,17 +312,54 @@ class _PosScreenState extends State<PosScreen> {
       ),
       body: Column(
         children: [
+          // Instant Search / Barcode Filter
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Search item or scan barcode / آئٹم تلاش کریں',
+                hintStyle: const TextStyle(fontSize: 14, color: AppConstants.textMuted),
+                prefixIcon: const Icon(Icons.search, color: AppConstants.deepEmerald),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {});
+                        },
+                      )
+                    : const Icon(Icons.qr_code_scanner, color: AppConstants.textMuted),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                filled: true,
+                fillColor: AppConstants.surfaceWhite,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppConstants.softBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppConstants.softBorder),
+                ),
+              ),
+            ),
+          ),
+
           // Product Selector List
           Expanded(
-            child: _availableProducts.isEmpty
-                ? const Center(
-                    child: Text('No products found', style: TextStyle(color: AppConstants.textMuted, fontSize: 16)),
+            child: _filteredProducts.isEmpty
+                ? Center(
+                    child: Text(
+                      _searchController.text.isNotEmpty ? 'No matching product found' : 'No products available',
+                      style: const TextStyle(color: AppConstants.textMuted, fontSize: 16),
+                    ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    itemCount: _availableProducts.length,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    itemCount: _filteredProducts.length,
                     itemBuilder: (ctx, idx) {
-                      final prod = _availableProducts[idx];
+                      final prod = _filteredProducts[idx];
                       final qtyInCart = _cartQuantities[prod.id] ?? 0.0;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),

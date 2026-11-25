@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/products", tags=["Inventory"])
 @router.post("", response_model=ProductResponse)
 async def add_product(
     data: ProductCreate,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     try:
         return await create_product(data)
@@ -41,7 +41,7 @@ async def get_product(
 async def edit_product(
     product_id: str,
     updates: ProductUpdate,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     prod = await update_product(product_id, updates)
     if not prod:
@@ -51,7 +51,7 @@ async def edit_product(
 @router.post("/adjust-stock", response_model=ProductResponse)
 async def adjust_product_stock(
     data: StockAdjustment,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     try:
         return await adjust_stock(data.product_id, data.quantity_change, data.reason)
@@ -63,7 +63,7 @@ async def adjust_product_stock(
 @router.delete("/{product_id}")
 async def remove_product(
     product_id: str,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     success = await delete_product(product_id)
     if not success:

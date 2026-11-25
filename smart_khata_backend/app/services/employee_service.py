@@ -1,15 +1,18 @@
 import uuid
 from typing import List, Optional, Dict, Any
-from app.database import get_database
+from app.database import get_database, get_current_shop, run_transaction
 from app.models.schemas import EmployeeCreate, AttendanceMark, utc_now_iso
 from app.auth.security import hash_password
 
-async def create_employee(data: EmployeeCreate) -> Dict[str, Any]:
+async def _create_employee_tx(data: EmployeeCreate) -> Dict[str, Any]:
     db = get_database()
     now = utc_now_iso()
 
+    emp_id = str(uuid.uuid4())
     user_account_id = None
     if data.create_login and data.username and data.password:
+        if len(data.password) < 8:
+            raise ValueError("Password must be at least 8 characters.")
         # Check username availability
         existing_user = await db["users"].find_one({"username": data.username})
         if existing_user:
@@ -21,11 +24,16 @@ async def create_employee(data: EmployeeCreate) -> Dict[str, Any]:
             "username": data.username,
             "hashed_password": hash_password(data.password),
             "name": data.name,
-            "role": "employee"
+            "role": "employee",
+            "employee_id": emp_id,
+            "shop_id": get_current_shop(),
+            "is_active": True,
+            "failed_logins": 0,
+            "locked_until": None,
+            "created_at": now,
         })
         user_account_id = user_id
 
-    emp_id = str(uuid.uuid4())
     emp_doc = {
         "_id": emp_id,
         "name": data.name,
@@ -46,6 +54,32 @@ async def create_employee(data: EmployeeCreate) -> Dict[str, Any]:
     emp_doc["remaining_sick_leaves"] = data.sick_leave_quota
     return emp_doc
 
+
+async def _paid_leave_used(employee_id: str, leave_type: str, year: str, exclude_date: Optional[str] = None) -> int:
+    db = get_database()
+    recs = await db["attendance"].find({
+        "employee_id": employee_id, "status": "leave", "date": {"$regex": f"^{year}-"}
+    }).to_list(400)
+    return sum(
+        1 for r in recs
+        if (r.get("leave_type") or "casual") == leave_type and r.get("is_paid", True) and r.get("date") != exclude_date
+    )
+
+
+async def _with_leave_balance(e: Dict[str, Any]) -> Dict[str, Any]:
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).strftime("%Y")
+    c_quota = int(e.get("casual_leave_quota", 12) or 0)
+    s_quota = int(e.get("sick_leave_quota", 8) or 0)
+    used_c = await _paid_leave_used(e["id"], "casual", year)
+    used_s = await _paid_leave_used(e["id"], "sick", year)
+    e["casual_leave_quota"] = c_quota
+    e["sick_leave_quota"] = s_quota
+    e["leaves_taken"] = used_c + used_s
+    e["remaining_casual_leaves"] = max(0, c_quota - used_c)
+    e["remaining_sick_leaves"] = max(0, s_quota - used_s)
+    return e
+
 async def get_employees(active_only: bool = False) -> List[Dict[str, Any]]:
     db = get_database()
     query = {"active": True} if active_only else {}
@@ -57,14 +91,7 @@ async def get_employees(active_only: bool = False) -> List[Dict[str, Any]]:
         e["salary_type"] = e.get("salary_type") or "monthly"
         e["salary_rate"] = float(e.get("salary_rate") or e.get("monthly_salary") or 20000.0)
         e["updated_at"] = str(e.get("updated_at") or utc_now_iso())
-        c_quota = e.get("casual_leave_quota", 12)
-        s_quota = e.get("sick_leave_quota", 8)
-        taken = e.get("leaves_taken", 0)
-        e["casual_leave_quota"] = c_quota
-        e["sick_leave_quota"] = s_quota
-        e["leaves_taken"] = taken
-        e["remaining_casual_leaves"] = max(0, c_quota - taken)
-        e["remaining_sick_leaves"] = max(0, s_quota)
+        await _with_leave_balance(e)
     return employees
 
 async def get_employee_by_id(employee_id: str) -> Optional[Dict[str, Any]]:
@@ -78,54 +105,63 @@ async def get_employee_by_id(employee_id: str) -> Optional[Dict[str, Any]]:
         doc["salary_type"] = doc.get("salary_type") or "monthly"
         doc["salary_rate"] = float(doc.get("salary_rate") or doc.get("monthly_salary") or 20000.0)
         doc["updated_at"] = str(doc.get("updated_at") or utc_now_iso())
-        c_quota = doc.get("casual_leave_quota", 12)
-        s_quota = doc.get("sick_leave_quota", 8)
-        taken = doc.get("leaves_taken", 0)
-        doc["casual_leave_quota"] = c_quota
-        doc["sick_leave_quota"] = s_quota
-        doc["leaves_taken"] = taken
-        doc["remaining_casual_leaves"] = max(0, c_quota - taken)
-        doc["remaining_sick_leaves"] = max(0, s_quota)
+        await _with_leave_balance(doc)
     return doc
 
 
-# Leave Request System
-async def create_leave_request(data) -> Dict[str, Any]:
+# Leave recording (SRS UC-06): the owner records leave for a date range; each
+# day becomes an attendance record with status "leave", paid while the yearly
+# quota for that type lasts and unpaid after that. There is no request/approval
+# workflow: recording the leave is the approval.
+async def _create_leave_request_tx(data, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from datetime import datetime, timedelta
     db = get_database()
     emp = await get_employee_by_id(data.employee_id)
     if not emp:
         raise ValueError(f"Employee '{data.employee_id}' not found.")
-    
-    from datetime import datetime
+    leave_type = (data.leave_type or "casual").lower()
+    if leave_type not in ("casual", "sick"):
+        raise ValueError("Leave type must be casual or sick.")
     try:
         d1 = datetime.strptime(data.start_date, "%Y-%m-%d")
         d2 = datetime.strptime(data.end_date, "%Y-%m-%d")
-        days = max(1, (d2 - d1).days + 1)
-    except Exception:
-        days = 1
+    except ValueError:
+        raise ValueError("Dates must be in YYYY-MM-DD format.")
+    if d2 < d1:
+        raise ValueError("End date must be on or after the start date.")
+    days = (d2 - d1).days + 1
+    if days > 62:
+        raise ValueError("Record at most 62 days of leave at once.")
 
     req_id = str(uuid.uuid4())
-    now = utc_now_iso()
+    paid_days = unpaid_days = 0
+    for i in range(days):
+        day = (d1 + timedelta(days=i)).strftime("%Y-%m-%d")
+        rec = await mark_attendance(
+            AttendanceMark(employee_id=data.employee_id, date=day, status="leave", leave_type=leave_type),
+            actor=actor, leave_record_id=req_id,
+        )
+        if rec.get("is_paid"):
+            paid_days += 1
+        else:
+            unpaid_days += 1
+
     doc = {
         "_id": req_id,
         "employee_id": data.employee_id,
         "employee_name": emp["name"],
-        "leave_type": data.leave_type.lower(),
+        "leave_type": leave_type,
         "start_date": data.start_date,
         "end_date": data.end_date,
         "days_requested": days,
-        "status": "approved", # Auto-approve for business operations
+        "paid_days": paid_days,
+        "unpaid_days": unpaid_days,
+        "status": "approved",
         "reason": data.reason,
-        "created_at": now
+        "recorded_by": (actor or {}).get("_id"),
+        "created_at": utc_now_iso(),
     }
     await db["leave_requests"].insert_one(doc)
-
-    # Increment leaves taken on employee record
-    await db["employees"].update_one(
-        {"_id": data.employee_id},
-        {"$inc": {"leaves_taken": days}, "$set": {"updated_at": now}}
-    )
-
     doc["id"] = req_id
     return doc
 
@@ -139,7 +175,18 @@ async def get_employee_leave_requests(employee_id: str) -> List[Dict[str, Any]]:
 
 
 # Attendance Upsert Logic
-async def mark_attendance(data: AttendanceMark) -> Dict[str, Any]:
+def _today_local() -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")  # Pakistan Standard Time
+
+
+async def mark_attendance(data: AttendanceMark, actor: Optional[Dict[str, Any]] = None, allow_recent_days: int = 0, leave_record_id: Optional[str] = None) -> Dict[str, Any]:
+    """Records one attendance status per employee per day (SRS FR-06, UC-06).
+
+    Employees may only mark themselves present for the current day (sync may
+    replay an entry from the previous day). When an owner and an employee both
+    mark the same day, the owner's entry wins; otherwise the later entry wins.
+    """
     db = get_database()
     now = utc_now_iso()
 
@@ -151,10 +198,43 @@ async def mark_attendance(data: AttendanceMark) -> Dict[str, Any]:
         if not emp:
             raise ValueError(f"Employee with ID '{data.employee_id}' not found.")
 
-    valid_statuses = ["present", "absent", "half_day", "leave"]
-    status_clean = data.status.lower()
+    valid_statuses = ["present", "absent", "half_day", "leave", "off"]
+    status_clean = (data.status or "").lower()
     if status_clean not in valid_statuses:
-        status_clean = "present"
+        raise ValueError(f"Invalid attendance status '{data.status}'. Use one of: {', '.join(valid_statuses)}.")
+
+    from app.services.payroll_service import is_month_locked
+    if await is_month_locked(data.date[:7]):
+        raise ValueError(f"Payroll for {data.date[:7]} is finalized; reopen it before changing attendance.")
+
+    leave_type = None
+    is_paid = None
+    if status_clean == "leave":
+        leave_type = (data.leave_type or "casual").lower()
+        if leave_type not in ("casual", "sick"):
+            raise ValueError("Leave type must be casual or sick.")
+        quota = int(emp.get(f"{leave_type}_leave_quota", 12 if leave_type == "casual" else 8) or 0)
+        used = await _paid_leave_used(data.employee_id, leave_type, data.date[:4], exclude_date=data.date)
+        is_paid = used < quota
+
+    actor_role = (actor or {}).get("role", "owner")
+    if actor_role == "employee":
+        from datetime import date as _date, timedelta as _td
+        if data.employee_id != actor.get("employee_id"):
+            raise PermissionError("Employees can only mark their own attendance.")
+        if status_clean != "present":
+            raise PermissionError("Employees can only mark themselves present.")
+        today = _date.fromisoformat(_today_local())
+        try:
+            req = _date.fromisoformat(data.date)
+        except ValueError:
+            raise ValueError("Date must be in YYYY-MM-DD format.")
+        if not (today - _td(days=allow_recent_days) <= req <= today):
+            raise PermissionError("Employees can only mark attendance for today.")
+        existing = await db["attendance"].find_one({"employee_id": data.employee_id, "date": data.date})
+        if existing and existing.get("marked_by_role") == "owner":
+            existing["id"] = str(existing.get("_id"))
+            return existing
 
     # Upsert on (employee_id, date)
     query = {"employee_id": data.employee_id, "date": data.date}
@@ -163,6 +243,11 @@ async def mark_attendance(data: AttendanceMark) -> Dict[str, Any]:
             "employee_id": data.employee_id,
             "date": data.date,
             "status": status_clean,
+            "marked_by": (actor or {}).get("_id"),
+            "marked_by_role": actor_role,
+            "leave_type": leave_type,
+            "is_paid": is_paid,
+            "leave_record_id": leave_record_id,
             "updated_at": now
         }
     }
@@ -176,7 +261,9 @@ async def mark_attendance(data: AttendanceMark) -> Dict[str, Any]:
         "employee_id": data.employee_id,
         "date": data.date,
         "status": status_clean,
-        "updated_at": now
+        "updated_at": now,
+        "is_paid": is_paid,
+        "leave_type": leave_type,
     }
 
 async def get_attendance_for_date(date_str: str) -> List[Dict[str, Any]]:
@@ -193,3 +280,11 @@ async def get_attendance_for_date(date_str: str) -> List[Dict[str, Any]]:
             "updated_at": str(r.get("updated_at") or utc_now_iso())
         })
     return cleaned
+
+async def create_employee(*args, **kwargs) -> Dict[str, Any]:
+    """Employee record and optional login together. Runs as one database transaction."""
+    return await run_transaction(_create_employee_tx, *args, **kwargs)
+
+async def create_leave_request(*args, **kwargs) -> Dict[str, Any]:
+    """Leave: one attendance record per day plus the leave record. Runs as one database transaction."""
+    return await run_transaction(_create_leave_request_tx, *args, **kwargs)

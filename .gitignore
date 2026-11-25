@@ -93,3 +93,32 @@ Thumbs.db
 .agent/
 release/
 *.apk
+
+# Local secrets created by the app or tools
+.smart_khata_dev_secret
+key.properties
+local.properties
+*.jks
+*.keystore
+
+# Release builds (APK/AAB/IPA are produced by `flutter build`)
+*.aab
+*.ipa
+
+# Logs and Python tool caches
+*.log
+logs/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+.tox/
+.cache/
+coverage.xml
+
+# Office temporary lock files (open .docx/.pptx/.xlsx)
+~$*
+
+# Claude Code local settings (shared settings stay in .claude/settings.json)
+.claude/settings.local.json
+CLAUDE.local.md

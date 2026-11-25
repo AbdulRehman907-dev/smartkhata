@@ -1,7 +1,7 @@
 from typing import List
 from fastapi import APIRouter, HTTPException, Depends  # type: ignore
 from app.models.schemas import CustomerCreate, CustomerUpdate, CustomerResponse, CustomerPayment
-from app.auth.dependencies import require_employee_or_owner
+from app.auth.dependencies import require_owner, require_employee_or_owner
 from app.services.customer_service import (
     create_customer, get_customers, get_customer_by_id, update_customer, delete_customer,
     record_customer_payment, get_customer_transaction_history
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/customers", tags=["Customers & Khata"])
 @router.post("", response_model=CustomerResponse)
 async def add_customer(
     data: CustomerCreate,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     return await create_customer(data)
 
@@ -20,12 +20,17 @@ async def add_customer(
 async def list_customers(
     current_user: dict = Depends(require_employee_or_owner)
 ):
-    return await get_customers()
+    customers = await get_customers()
+    if current_user.get("role") == "employee":
+        for c in customers:
+            c["balance_due"] = 0.0
+            c["credit_limit"] = 0.0
+    return customers
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
 async def get_customer(
     customer_id: str,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     cust = await get_customer_by_id(customer_id)
     if not cust:
@@ -36,7 +41,7 @@ async def get_customer(
 async def edit_customer(
     customer_id: str,
     updates: CustomerUpdate,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     cust = await update_customer(customer_id, updates)
     if not cust:
@@ -46,7 +51,7 @@ async def edit_customer(
 @router.delete("/{customer_id}")
 async def remove_customer(
     customer_id: str,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     success = await delete_customer(customer_id)
     if not success:
@@ -56,7 +61,7 @@ async def remove_customer(
 @router.post("/payments")
 async def add_customer_payment(
     data: CustomerPayment,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     try:
         return await record_customer_payment(data)
@@ -68,7 +73,7 @@ async def add_customer_payment(
 @router.get("/{customer_id}/history")
 async def get_customer_history(
     customer_id: str,
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     try:
         return await get_customer_transaction_history(customer_id)

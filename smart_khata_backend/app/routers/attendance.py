@@ -12,7 +12,9 @@ async def post_attendance(
     current_user: dict = Depends(require_employee_or_owner)
 ):
     try:
-        return await mark_attendance(data)
+        return await mark_attendance(data, actor=current_user)
+    except PermissionError as pe:
+        raise HTTPException(status_code=403, detail=str(pe))
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
@@ -23,4 +25,7 @@ async def list_attendance(
     date: str = Query(..., description="Date in YYYY-MM-DD format"),
     current_user: dict = Depends(require_employee_or_owner)
 ):
-    return await get_attendance_for_date(date)
+    records = await get_attendance_for_date(date)
+    if current_user.get("role") == "employee":
+        records = [r for r in records if r.get("employee_id") == current_user.get("employee_id")]
+    return records

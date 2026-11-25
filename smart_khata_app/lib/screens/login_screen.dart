@@ -47,6 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppConstants.tokenKey, token);
       await prefs.setString(AppConstants.userRoleKey, role);
+      await prefs.setString(AppConstants.employeeIdKey, (response['employee_id'] ?? '').toString());
       await prefs.setString(AppConstants.userNameKey, name);
       await prefs.setString(AppConstants.storeNameKey, storeName);
 
@@ -104,6 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(AppConstants.tokenKey, token);
       await prefs.setString(AppConstants.userRoleKey, role);
+      await prefs.setString(AppConstants.employeeIdKey, (response['employee_id'] ?? '').toString());
       await prefs.setString(AppConstants.userNameKey, name);
       await prefs.setString(AppConstants.storeNameKey, storeName);
 

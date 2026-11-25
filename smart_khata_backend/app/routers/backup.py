@@ -19,5 +19,7 @@ async def import_backup(
 ):
     try:
         return await restore_from_backup(backup_data)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid backup file format: {str(e)}")

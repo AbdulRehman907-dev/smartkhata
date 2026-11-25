@@ -7,7 +7,7 @@ router = APIRouter(prefix="/api/reports", tags=["Financial Reports & Dashboard"]
 
 @router.get("/dashboard", response_model=DashboardResponse)
 async def get_dashboard(
-    current_user: dict = Depends(require_employee_or_owner)
+    current_user: dict = Depends(require_owner)
 ):
     return await get_dashboard_metrics()
 

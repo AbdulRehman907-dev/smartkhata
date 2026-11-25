@@ -25,7 +25,7 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    return await openDatabase(path, version: 2, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -91,9 +91,12 @@ class DatabaseHelper {
       CREATE TABLE pending_orders (
         client_id TEXT PRIMARY KEY,
         payload_json TEXT NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error TEXT
       )
     ''');
+    await _createQueueTables(db);
 
     await db.execute('''
       CREATE TABLE pending_attendance (
@@ -103,6 +106,80 @@ class DatabaseHelper {
         status TEXT NOT NULL
       )
     ''');
+  }
+
+  /// Offline queues for khata payments, returns, and expenses (SRS FR-13).
+  /// Each row keeps its client_id until the server confirms it; a row the server
+  /// rejects is kept as 'failed' with the reason for the owner to retry or discard.
+  static const queueTables = ['pending_khata', 'pending_returns', 'pending_expenses'];
+
+  Future<void> _createQueueTables(Database db) async {
+    for (final t in queueTables) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS $t (
+          client_id TEXT PRIMARY KEY,
+          payload_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          error TEXT
+        )
+      ''');
+    }
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute("ALTER TABLE pending_orders ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'");
+      await db.execute('ALTER TABLE pending_orders ADD COLUMN error TEXT');
+      await _createQueueTables(db);
+    }
+  }
+
+  Future<void> queueRecord(String table, String clientId, String jsonPayload) async {
+    final db = await instance.database;
+    if (db == null) return;
+    await db.insert(table, {
+      'client_id': clientId,
+      'payload_json': jsonPayload,
+      'created_at': DateTime.now().toIso8601String(),
+      'status': 'pending',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<List<Map<String, dynamic>>> getQueued(String table, {String status = 'pending'}) async {
+    final db = await instance.database;
+    if (db == null) return [];
+    return await db.query(table, where: 'status = ?', whereArgs: [status]);
+  }
+
+  Future<void> removeQueued(String table, String clientId) async {
+    final db = await instance.database;
+    if (db == null) return;
+    await db.delete(table, where: 'client_id = ?', whereArgs: [clientId]);
+  }
+
+  Future<void> markQueuedFailed(String table, String clientId, String error) async {
+    final db = await instance.database;
+    if (db == null) return;
+    await db.update(table, {'status': 'failed', 'error': error}, where: 'client_id = ?', whereArgs: [clientId]);
+  }
+
+  Future<void> retryQueued(String table, String clientId) async {
+    final db = await instance.database;
+    if (db == null) return;
+    await db.update(table, {'status': 'pending', 'error': null}, where: 'client_id = ?', whereArgs: [clientId]);
+  }
+
+  /// All failed records across queues, for the Sync screen.
+  Future<List<Map<String, dynamic>>> getFailedRecords() async {
+    final db = await instance.database;
+    if (db == null) return [];
+    final out = <Map<String, dynamic>>[];
+    for (final t in ['pending_orders', ...queueTables]) {
+      final rows = await db.query(t, where: 'status = ?', whereArgs: ['failed']);
+      out.addAll(rows.map((r) => {...r, 'table': t}));
+    }
+    return out;
   }
 
   // Save/Overwrite Catalogue Data (Server Wins)
@@ -154,7 +231,7 @@ class DatabaseHelper {
   Future<List<Map<String, dynamic>>> getPendingOrders() async {
     final db = await instance.database;
     if (db == null) return [];
-    return await db.query('pending_orders');
+    return await db.query('pending_orders', where: 'status = ?', whereArgs: ['pending']);
   }
 
   Future<void> removePendingOrder(String clientId) async {

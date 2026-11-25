@@ -6,10 +6,15 @@ from pydantic import BaseModel
 
 router = APIRouter(tags=["OTA App Updates"])
 
-# Candidate APK locations
+# Candidate APK locations (searched in priority order — first match wins)
 POSSIBLE_APK_PATHS = [
+    # 1. Latest Flutter release build (produced by: flutter build apk --release)
     Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk",
+    # 2. Flutter debug build fallback
     Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk" / "app-debug.apk",
+    # 3. Pre-compiled release APK in repo root /release/ folder (SmartKhata_v1.0.0.apk)
+    Path(__file__).resolve().parent.parent.parent.parent / "release" / "SmartKhata_v1.0.0.apk",
+    # 4. Static folder fallback for server-only deployments
     Path(__file__).resolve().parent.parent / "static" / "smart_khata.apk",
 ]
 

@@ -1,34 +1,59 @@
 import os
+import uuid
 import tempfile
+from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
-from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse
+from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse, VoiceConfirmRequest, utc_now_iso
 from app.auth.dependencies import require_employee_or_owner
+from app.auth.security import create_access_token, decode_access_token
+from app.database import get_database, run_transaction
 from app.services.ai_service import classify_and_execute_intent, transcribe_audio_file
 
 router = APIRouter(prefix="/api/ai", tags=["AI Voice Command Interface"])
+
+CONFIRM_WINDOW_SECONDS = 60
+
+
+def _with_action_token(result: dict, text: str, context: dict | None, user: dict) -> dict:
+    """Attaches a signed, 60-second action token to a command that changes data.
+
+    Nothing has been written yet: the change is only executed when the client
+    sends this token back to /api/ai/confirm (SRS 2.3, FR-05, UC-05).
+    """
+    if result.get("needs_confirmation") and not result.get("refused"):
+        result["action_token"] = create_access_token(
+            {
+                "typ": "voice_action",
+                "sub": user["_id"],
+                "shop_id": user.get("shop_id"),
+                "intent": result["intent"],
+                "text": text,
+                "context": context or {},
+                "jti": str(uuid.uuid4()),
+            },
+            expires_delta=timedelta(seconds=CONFIRM_WINDOW_SECONDS),
+        )
+    return result
+
 
 @router.post("/intent", response_model=VoiceIntentResponse)
 async def process_text_intent(
     payload: VoiceIntentRequest,
     current_user: dict = Depends(require_employee_or_owner)
 ):
-    result = await classify_and_execute_intent(payload.text, payload.context)
-    return VoiceIntentResponse(**result)
+    result = await classify_and_execute_intent(payload.text, payload.context, user=current_user, execute=False)
+    return VoiceIntentResponse(**_with_action_token(result, payload.text, payload.context, current_user))
+
 
 @router.post("/stt-intent", response_model=VoiceIntentResponse)
 async def process_speech_intent(
     file: UploadFile = File(...),
     current_user: dict = Depends(require_employee_or_owner)
 ):
-    # Save incoming audio file to temporary directory
-    temp_dir = tempfile.gettempdir()
-    temp_path = os.path.join(temp_dir, f"voice_{file.filename}")
+    temp_path = os.path.join(tempfile.gettempdir(), f"voice_{uuid.uuid4().hex}_{os.path.basename(file.filename or 'audio')}")
     with open(temp_path, "wb") as f:
-        content = await file.read()
-        f.write(content)
-
+        f.write(await file.read())
     try:
-        # Converts Speech-to-Text NO MATTER WHAT (Whisper ASR + ASR decoder fallback)
         transcribed_text = transcribe_audio_file(temp_path)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Audio transcription failed: {str(e)}")
@@ -36,6 +61,42 @@ async def process_speech_intent(
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
-    # Execute NLP Intent Detection & Automated Ledger Mutation
-    result = await classify_and_execute_intent(transcribed_text)
+    result = await classify_and_execute_intent(transcribed_text, user=current_user, execute=False)
+    return VoiceIntentResponse(**_with_action_token(result, transcribed_text, None, current_user))
+
+
+@router.post("/confirm", response_model=VoiceIntentResponse)
+async def confirm_voice_action(
+    payload: VoiceConfirmRequest,
+    current_user: dict = Depends(require_employee_or_owner)
+):
+    """Executes a previously proposed voice action after the user confirmed it."""
+    claims = decode_access_token(payload.action_token)
+    if not claims or claims.get("typ") != "voice_action":
+        raise HTTPException(status_code=410, detail="Confirmation expired or invalid. Please say the command again.")
+    if claims.get("sub") != current_user["_id"] or claims.get("shop_id") != current_user.get("shop_id"):
+        raise HTTPException(status_code=403, detail="This confirmation belongs to another user.")
+
+    jti = claims["jti"]
+
+    async def _execute():
+        db = get_database()
+        if await db["voice_actions"].find_one({"_id": jti}):
+            raise HTTPException(status_code=409, detail="This command has already been carried out.")
+        await db["voice_actions"].insert_one({
+            "_id": jti, "intent": claims["intent"], "text": claims["text"],
+            "user_id": current_user["_id"], "created_at": utc_now_iso(),
+        })
+        result = await classify_and_execute_intent(
+            claims["text"], claims.get("context") or None, user=current_user, execute=True, action_id=jti
+        )
+        if result.get("refused"):
+            raise HTTPException(status_code=403, detail=result["reply"])
+        if result["intent"] != claims["intent"]:
+            raise HTTPException(status_code=409, detail="The command could not be repeated safely. Please say it again.")
+        return result
+
+    # The confirmation is used up only if the action itself succeeds.
+    result = await run_transaction(_execute)
+    result["needs_confirmation"] = False
     return VoiceIntentResponse(**result)

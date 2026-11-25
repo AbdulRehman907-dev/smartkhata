@@ -1,3 +1,5 @@
+import '../core/database_helper.dart';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -73,7 +75,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> with SingleTickerPr
     }
   }
 
-  Future<void> _markStatus(String employeeId, String status) async {
+  Future<void> _markStatus(String employeeId, String status, {String? leaveType}) async {
     setState(() {
       _attendanceMap[employeeId] = status;
     });
@@ -84,7 +86,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> with SingleTickerPr
         'employee_id': employeeId,
         'date': _formattedDate,
         'status': status,
+        if (leaveType != null) 'leave_type': leaveType,
       });
+    } on SocketException {
+      // Attendance works offline and syncs later (SRS Table 4.17)
+      await DatabaseHelper.instance.queueOfflineAttendance(employeeId, _formattedDate, status);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Saved offline — will sync when online')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -568,6 +578,30 @@ class _AttendanceScreenState extends State<AttendanceScreen> with SingleTickerPr
                                       fontSize: 12,
                                     ),
                                     onSelected: (_) => _markStatus(emp.id, 'absent'),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Half day, leave, or off',
+                                    icon: Icon(
+                                      Icons.more_vert,
+                                      color: ['half_day', 'leave', 'off'].contains(currentStatus)
+                                          ? AppConstants.deepEmerald
+                                          : AppConstants.textMuted,
+                                    ),
+                                    onSelected: (v) {
+                                      if (v == 'leave_sick') {
+                                        _markStatus(emp.id, 'leave', leaveType: 'sick');
+                                      } else if (v == 'leave_casual') {
+                                        _markStatus(emp.id, 'leave', leaveType: 'casual');
+                                      } else {
+                                        _markStatus(emp.id, v);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(value: 'half_day', child: Text('Half day (آدھا دن)')),
+                                      PopupMenuItem(value: 'leave_casual', child: Text('Casual leave (چھٹی)')),
+                                      PopupMenuItem(value: 'leave_sick', child: Text('Sick leave (بیماری)')),
+                                      PopupMenuItem(value: 'off', child: Text('Off / holiday (بند)')),
+                                    ],
                                   ),
                                 ],
                               ),

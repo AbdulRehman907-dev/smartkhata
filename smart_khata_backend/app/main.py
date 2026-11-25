@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,6 +8,30 @@ from app.routers import (
     forecast, restock, ai, sync, invoice, backup, app_update
 )
 from app.models.schemas import utc_now_iso
+from app.database import set_current_shop as _set_shop, reset_current_shop as _reset_shop
+
+DEMO_SHOP_ID = "shop-demo"
+TENANT_COLLECTIONS = [
+    "users", "products", "suppliers", "purchases", "customers", "orders", "returns", "khata_history",
+    "employees", "attendance", "leave_requests", "payroll", "payroll_runs", "expenses", "cashbook",
+    "stock_adjustments", "supplier_payments", "voice_actions", "customer_payments", "purchase_orders",
+]
+
+
+class TenantContextMiddleware:
+    """Starts every request with no shop selected; the auth dependency sets it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        token = _set_shop(None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _reset_shop(token)
 
 
 @asynccontextmanager
@@ -16,35 +41,66 @@ async def lifespan(app: FastAPI):
     from app.auth.security import hash_password
     import uuid
 
+    from app.database import get_raw_database, set_current_shop, reset_current_shop
+
     try:
-        db = get_database()
-        existing_owner = await db["users"].find_one({"username": "admin"})
+        raw = get_raw_database()
+        existing_owner = await raw["users"].find_one({"username": "admin"})
     except Exception as e:
+        # A configured cloud database that cannot be reached must stop the
+        # server: silently using the in-memory store would lose every record
+        # on restart. Set ALLOW_MEMORY_FALLBACK=1 to allow it for demos.
+        from app.database import remote_mongo_configured
+        if remote_mongo_configured() and os.getenv("ALLOW_MEMORY_FALLBACK") != "1":
+            raise RuntimeError(f"Cannot connect to MongoDB at MONGO_URI: {e}") from e
         print(f"Database connection error ({e}), switching to In-Memory store.")
         set_mock_db(True)
-        db = get_database()
-        existing_owner = await db["users"].find_one({"username": "admin"})
+        raw = get_raw_database()
+        existing_owner = await raw["users"].find_one({"username": "admin"})
+
+    # Demo shop that owns the seeded data and any records created before
+    # shops existed (one-time migration of legacy data without a shop_id).
+    if not await raw["shops"].find_one({"_id": DEMO_SHOP_ID}):
+        await raw["shops"].insert_one({
+            "_id": DEMO_SHOP_ID, "name": "Tariq Kiryana Store (Demo)", "store_type": "Kiryana / General Store",
+            "city": "Sahiwal", "owner_user_id": existing_owner["_id"] if existing_owner else None,
+            "next_invoice_no": 1, "is_active": True, "created_at": utc_now_iso(),
+        })
+    for col in TENANT_COLLECTIONS:
+        try:
+            await raw[col].update_many({"shop_id": {"$exists": False}}, {"$set": {"shop_id": DEMO_SHOP_ID}})
+        except Exception as e:
+            print(f"shop_id migration skipped for {col}: {e}")
+
     if not existing_owner:
-        await db["users"].insert_one({
+        await raw["users"].insert_one({
             "_id": str(uuid.uuid4()),
+            "shop_id": DEMO_SHOP_ID,
             "username": "admin",
             "hashed_password": hash_password("admin123"),
             "name": "Tariq Kiryana Owner",
             "role": "owner",
-            "employee_id": None
+            "employee_id": None,
+            "is_active": True,
         })
 
     # Seed Employee / Staff Account if not exists
-    existing_staff = await db["users"].find_one({"username": "staff"})
+    existing_staff = await raw["users"].find_one({"username": "staff"})
     if not existing_staff:
-        await db["users"].insert_one({
+        await raw["users"].insert_one({
             "_id": str(uuid.uuid4()),
+            "shop_id": DEMO_SHOP_ID,
             "username": "staff",
             "hashed_password": hash_password("staff123"),
             "name": "Ali Cashier",
             "role": "employee",
-            "employee_id": "EMP-101"
+            "employee_id": "EMP-101",
+            "is_active": True,
         })
+
+    # Everything below is seeded into the demo shop.
+    shop_token = set_current_shop(DEMO_SHOP_ID)
+    db = get_database()
 
     # Seed Sample Kiryana Products if empty
     prod_count = await db["products"].count_documents({})
@@ -151,7 +207,7 @@ async def lifespan(app: FastAPI):
     if emp_count == 0:
         await db["employees"].insert_many([
             {
-                "_id": str(uuid.uuid4()),
+                "_id": "EMP-101",
                 "id": "EMP-101",
                 "name": "Ali Cashier",
                 "role_title": "Cashier",
@@ -278,6 +334,15 @@ async def lifespan(app: FastAPI):
                 "created_at": now_ts
             }
         ])
+
+    # Older seeds gave the demo employee a random _id; keep the staff login linked to it.
+    staff = await raw["users"].find_one({"username": "staff"})
+    if staff and staff.get("employee_id") and not await db["employees"].find_one({"_id": staff["employee_id"]}):
+        legacy = await db["employees"].find_one({"id": staff["employee_id"]})
+        if legacy:
+            await raw["users"].update_one({"_id": staff["_id"]}, {"$set": {"employee_id": legacy["_id"]}})
+
+    reset_current_shop(shop_token)
     yield
 
 app = FastAPI(
@@ -286,6 +351,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
+app.add_middleware(TenantContextMiddleware)
 
 # Enable CORS for Flutter mobile client and Web
 app.add_middleware(

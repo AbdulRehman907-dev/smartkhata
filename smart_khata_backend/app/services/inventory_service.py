@@ -1,6 +1,6 @@
 import uuid
 from typing import List, Optional, Dict, Any
-from app.database import get_database
+from app.database import get_database, run_transaction
 from app.models.schemas import ProductCreate, ProductUpdate, SupplierCreate, utc_now_iso
 
 async def create_product(data: ProductCreate) -> Dict[str, Any]:
@@ -39,13 +39,13 @@ async def get_products(
 
     if category:
         query["category"] = category
-    
+
     if search:
         query["$or"] = [
             {"name": {"$regex": search, "$options": "i"}},
             {"urdu_name": {"$regex": search, "$options": "i"}}
         ]
-    
+
     cursor = db["products"].find(query)
     products = await cursor.to_list(1000)
     formatted = [_format_product(p) for p in products]
@@ -69,28 +69,33 @@ async def update_product(product_id: str, updates: ProductUpdate) -> Optional[Di
     update_data = {k: v for k, v in updates.model_dump().items() if v is not None}
     if not update_data:
         return await get_product_by_id(product_id)
-    
+
     update_data["updated_at"] = utc_now_iso()
     res = await db["products"].update_one({"_id": product_id}, {"$set": update_data})
     if res.matched_count == 0:
         return None
     return await get_product_by_id(product_id)
 
-async def adjust_stock(product_id: str, quantity_change: float, reason: str) -> Dict[str, Any]:
+async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str) -> Dict[str, Any]:
     db = get_database()
     prod = await get_product_by_id(product_id)
     if not prod:
         raise ValueError(f"Product with ID '{product_id}' not found.")
-    
+
     new_stock = prod.get("current_stock", 0.0) + quantity_change
     if new_stock < 0:
         raise ValueError(f"Stock cannot be negative. Current: {prod['current_stock']}, adjustment: {quantity_change}")
-    
+
     now = utc_now_iso()
-    await db["products"].update_one(
-        {"_id": product_id},
-        {"$set": {"current_stock": new_stock, "updated_at": now}}
-    )
+    # Conditional update: a decrease only applies while enough stock remains, so
+    # two devices selling the last items at the same time can never drive stock
+    # below zero (SRS UC-02/UC-03 business rule).
+    query = {"_id": product_id}
+    if quantity_change < 0:
+        query["current_stock"] = {"$gte": -quantity_change}
+    res = await db["products"].update_one(query, {"$inc": {"current_stock": quantity_change}, "$set": {"updated_at": now}})
+    if getattr(res, "matched_count", 1) == 0:
+        raise ValueError(f"Insufficient stock for product '{prod.get('name', product_id)}'.")
     # Log stock adjustment record
     await db["stock_adjustments"].insert_one({
         "_id": str(uuid.uuid4()),
@@ -134,15 +139,24 @@ async def get_supplier_by_id(supplier_id: str) -> Optional[Dict[str, Any]]:
         doc["id"] = doc["_id"]
     return doc
 
-async def create_purchase_order(po_data) -> Dict[str, Any]:
+async def _create_purchase_order_tx(po_data) -> Dict[str, Any]:
     db = get_database()
     now = utc_now_iso()
     supplier = await get_supplier_by_id(po_data.supplier_id)
     if not supplier:
         raise ValueError(f"Supplier with ID '{po_data.supplier_id}' not found.")
-    
+
     total_cost = 0.0
     processed_items = []
+
+    if not po_data.line_items:
+        raise ValueError("A purchase needs at least one item.")
+    for item in po_data.line_items:
+        if item.quantity <= 0 or item.unit_cost < 0:
+            raise ValueError("Quantity must be greater than 0 and cost cannot be negative.")
+    total_preview = sum(i.quantity * i.unit_cost for i in po_data.line_items)
+    if po_data.amount_paid_now < 0 or po_data.amount_paid_now > total_preview:
+        raise ValueError("Amount paid must be between 0 and the purchase total.")
 
     for item in po_data.line_items:
         prod = await get_product_by_id(item.product_id)
@@ -150,9 +164,10 @@ async def create_purchase_order(po_data) -> Dict[str, Any]:
             raise ValueError(f"Product ID '{item.product_id}' not found.")
         line_cost = item.quantity * item.unit_cost
         total_cost += line_cost
-        
-        # Increase product stock
+
+        # Increase stock and record the latest buying price (SDD 6.2)
         await adjust_stock(item.product_id, item.quantity, reason=f"Purchase order from {supplier['name']}")
+        await db["products"].update_one({"_id": item.product_id}, {"$set": {"buying_price": item.unit_cost}})
         processed_items.append({
             "product_id": item.product_id,
             "product_name": prod["name"],
@@ -183,6 +198,8 @@ async def create_purchase_order(po_data) -> Dict[str, Any]:
             "_id": str(uuid.uuid4()),
             "category": "supplier_payment",
             "amount": amount_paid,
+            "payment_method": (getattr(po_data, "wallet", None) or "cash").lower(),
+            "source_type": "purchase",
             "note": f"Immediate payment for PO to supplier '{supplier['name']}'",
             "date": now
         })
@@ -206,3 +223,10 @@ async def delete_product(product_id: str) -> bool:
     res = await db["products"].delete_one({"_id": product_id})
     return res.deleted_count > 0
 
+async def adjust_stock(*args, **kwargs) -> Dict[str, Any]:
+    """Changes stock and logs the adjustment. Runs as one database transaction."""
+    return await run_transaction(_adjust_stock_tx, *args, **kwargs)
+
+async def create_purchase_order(*args, **kwargs) -> Dict[str, Any]:
+    """Records a supplier delivery: stock, buying price, supplier balance, and payment. Runs as one database transaction."""
+    return await run_transaction(_create_purchase_order_tx, *args, **kwargs)

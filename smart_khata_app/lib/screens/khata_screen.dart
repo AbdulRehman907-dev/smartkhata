@@ -1,9 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../models/customer.dart';
+import '../core/database_helper.dart';
 
 class KhataScreen extends StatefulWidget {
   const KhataScreen({super.key});
@@ -43,14 +46,27 @@ class _KhataScreenState extends State<KhataScreen> {
       final client = ApiClient();
       final data = await client.get('/customers');
       if (data is List) {
+        final custs = data.map((c) => Customer.fromJson(c)).toList();
         setState(() {
-          _customers = data.map((c) => Customer.fromJson(c)).toList();
+          _customers = custs;
           _isLoading = false;
         });
+        await DatabaseHelper.instance.saveCustomers(custs);
       } else {
         setState(() => _isLoading = false);
       }
     } catch (e) {
+      // Offline fallback: load cached customers from SQLite
+      try {
+        final cached = await DatabaseHelper.instance.getCachedCustomers();
+        if (cached.isNotEmpty && mounted) {
+          setState(() {
+            _customers = cached;
+            _isLoading = false;
+          });
+          return;
+        }
+      } catch (_) {}
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -512,22 +528,30 @@ class _KhataScreenState extends State<KhataScreen> {
                 onPressed: () async {
                   final amt = double.tryParse(amountController.text.trim());
                   if (amt == null || amt <= 0) return;
+                  // Each payment carries a client id so a retry or a later
+                  // sync can never record it twice (SRS FR-04, FR-13).
+                  final payment = {
+                    'customer_id': customer.id,
+                    'amount': amt,
+                    'payment_method': paymentMethod,
+                    'note': noteController.text.trim(),
+                    'client_id': 'pay_${DateTime.now().microsecondsSinceEpoch}',
+                  };
                   try {
-                    final client = ApiClient();
-                    await client.post('/customers/payments', {
-                      'customer_id': customer.id,
-                      'amount': amt,
-                      'payment_method': paymentMethod,
-                      'note': noteController.text.trim(),
-                    });
+                    String message;
+                    try {
+                      await ApiClient().post('/customers/payments', payment);
+                      message = '✅ PKR ${amt.toStringAsFixed(0)} recorded for ${customer.name}';
+                    } on SocketException {
+                      await DatabaseHelper.instance.queueRecord(
+                          'pending_khata', payment['client_id'] as String, jsonEncode(payment));
+                      message = '✅ PKR ${amt.toStringAsFixed(0)} saved offline for ${customer.name} — will sync when online';
+                    }
                     if (ctx.mounted) Navigator.pop(ctx);
                     _fetchCustomers();
                     if (mounted) {
                       ScaffoldMessenger.of(this.context).showSnackBar(
-                        SnackBar(
-                          content: Text('✅ PKR ${amt.toStringAsFixed(0)} recorded for ${customer.name}'),
-                          backgroundColor: AppConstants.deepEmerald,
-                        ),
+                        SnackBar(content: Text(message), backgroundColor: AppConstants.deepEmerald),
                       );
                     }
                   } catch (e) {

@@ -1,7 +1,8 @@
 import pytest  # type: ignore
 from datetime import datetime, timedelta, timezone
 from httpx import AsyncClient  # type: ignore
-from app.database import get_database
+from app.database import get_database, set_current_shop, reset_current_shop
+from tests.conftest import shop_of
 
 @pytest.mark.asyncio
 async def test_scikit_learn_demand_forecasting(client: AsyncClient, owner_headers):
@@ -16,6 +17,7 @@ async def test_scikit_learn_demand_forecasting(client: AsyncClient, owner_header
     }, headers=owner_headers)
     prod_id = p_res.json()["id"]
 
+    shop_token = set_current_shop(shop_of(owner_headers))
     db = get_database()
     now_dt = datetime.now(timezone.utc)
 
@@ -42,6 +44,7 @@ async def test_scikit_learn_demand_forecasting(client: AsyncClient, owner_header
             "created_at": order_date
         })
 
+    reset_current_shop(shop_token)
     forecast_res = await client.get("/api/forecast", headers=owner_headers)
     assert forecast_res.status_code == 200
     data = forecast_res.json()

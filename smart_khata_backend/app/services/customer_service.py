@@ -1,6 +1,6 @@
 import uuid
 from typing import List, Optional, Dict, Any
-from app.database import get_database
+from app.database import get_database, run_transaction
 from app.models.schemas import CustomerCreate, CustomerUpdate, CustomerPayment, utc_now_iso
 
 def _format_customer(c: Dict[str, Any]) -> Dict[str, Any]:
@@ -11,6 +11,7 @@ def _format_customer(c: Dict[str, Any]) -> Dict[str, Any]:
         "address": str(c.get("address", "") or ""),
         "type": str(c.get("type", "regular") or "regular"),
         "balance_due": float(c.get("balance_due", 0.0) or 0.0),
+        "credit_limit": float(c.get("credit_limit", 0.0) or 0.0),
         "updated_at": str(c.get("updated_at") or utc_now_iso()),
     }
 
@@ -39,7 +40,7 @@ async def get_customer_by_id(customer_id: str) -> Optional[Dict[str, Any]]:
         return None
     return _format_customer(doc)
 
-async def record_customer_payment(data: CustomerPayment) -> Dict[str, Any]:
+async def _record_customer_payment_tx(data: CustomerPayment) -> Dict[str, Any]:
     db = get_database()
     now = utc_now_iso()
     customer = await get_customer_by_id(data.customer_id)
@@ -49,13 +50,29 @@ async def record_customer_payment(data: CustomerPayment) -> Dict[str, Any]:
     if data.amount <= 0:
         raise ValueError("Payment amount must be greater than zero.")
 
+    if data.client_id:
+        existing = await db["customer_payments"].find_one({"client_id": data.client_id})
+        if existing:
+            existing["id"] = existing["_id"]
+            existing["duplicate"] = True
+            existing["new_balance_due"] = customer.get("balance_due", 0.0)
+            return existing
+
+    method = (data.payment_method or "cash").lower()
+    if method not in ("cash", "jazzcash", "easypaisa", "nayapay", "bank"):
+        raise ValueError(f"Unknown wallet '{data.payment_method}'.")
+
     payment_date = data.date or now
     payment_doc = {
         "_id": str(uuid.uuid4()),
+        "client_id": data.client_id,
         "customer_id": data.customer_id,
         "amount": data.amount,
+        "payment_method": method,
         "note": data.note or "Khata payment received",
-        "date": payment_date
+        "date": payment_date,
+        # A payment larger than the balance leaves a negative balance = advance (UC-04)
+        "advance": max(0.0, data.amount - max(0.0, customer.get("balance_due", 0.0))),
     }
     await db["customer_payments"].insert_one(payment_doc)
 
@@ -109,6 +126,18 @@ async def get_customer_transaction_history(customer_id: str) -> List[Dict[str, A
             "description": f"Payment: {p.get('note', 'Khata payment')}"
         })
 
+    # Customer returns that reduced the balance
+    returns = await db["returns"].find({"customer_id": customer_id}).to_list(1000)
+    for r in returns:
+        history.append({
+            "type": "return",
+            "id": r["_id"],
+            "date": r.get("created_at", ""),
+            "amount": r.get("credit_adjustment", 0.0),
+            "refund": r.get("cash_refund", 0.0),
+            "description": f"Return (Invoice #{r.get('invoice_no') or str(r.get('order_id', ''))[:8]})"
+        })
+
     # Sort interleaved history newest-first
     history.sort(key=lambda x: x.get("date", ""), reverse=True)
     return history
@@ -129,3 +158,7 @@ async def delete_customer(customer_id: str) -> bool:
     db = get_database()
     res = await db["customers"].delete_one({"_id": customer_id})
     return res.deleted_count > 0
+
+async def record_customer_payment(*args, **kwargs) -> Dict[str, Any]:
+    """Khata payment: ledger entry and balance together. Runs as one database transaction."""
+    return await run_transaction(_record_customer_payment_tx, *args, **kwargs)
