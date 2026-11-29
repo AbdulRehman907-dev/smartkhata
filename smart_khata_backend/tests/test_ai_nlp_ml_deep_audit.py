@@ -84,12 +84,12 @@ async def test_deep_ai_nlp_voice_and_ml_audit():
         
         # 1. record_sale (Single & Compound)
         res1 = await classify_and_execute_intent("Muhammad Ali ko 2 kilo chawal udhaar becho")
-        assert res1["intent"] == "record_sale"
+        assert res1["intent"] == "create_order"
         assert res1["entities"]["payment_method"] == "credit"
         print("  ✓ Intent 1 [record_sale (Credit/Udhaar)]: PASSED")
 
         res1_cash = await classify_and_execute_intent("Walk-in customer ko 1 litre tel becho")
-        assert res1_cash["intent"] == "record_sale"
+        assert res1_cash["intent"] == "create_order"
         assert res1_cash["entities"]["payment_method"] == "cash"
         print("  ✓ Intent 1b [record_sale (Cash)]: PASSED")
 
@@ -101,7 +101,7 @@ async def test_deep_ai_nlp_voice_and_ml_audit():
 
         # 3. customer_balance
         res3 = await classify_and_execute_intent("Muhammad Ali ka kitna khata baki hai")
-        assert res3["intent"] == "customer_balance"
+        assert res3["intent"] == "check_balance"
         assert "Muhammad Ali" in res3["reply"]
         print(f"  ✓ Intent 3 [customer_balance]: PASSED -> '{res3['reply']}'")
 
@@ -149,7 +149,7 @@ async def test_deep_ai_nlp_voice_and_ml_audit():
 
         # 11. daily_summary
         res11 = await classify_and_execute_intent("aaj ki sale kitni hui aaj ka hisaab batao")
-        assert res11["intent"] == "daily_summary"
+        assert res11["intent"] == "run_report"
         assert "today_revenue" in res11["entities"]
         print(f"  ✓ Intent 11 [daily_summary]: PASSED -> '{res11['reply'][:60]}...'")
 
@@ -201,7 +201,7 @@ async def test_deep_ai_nlp_voice_and_ml_audit():
         }
         # User says just the quantity: "5 kilo"
         turn2_res = await classify_and_execute_intent("5 kilo", context=context)
-        assert turn2_res["intent"] == "record_sale"
+        assert turn2_res["intent"] == "create_order"
         assert turn2_res["entities"]["customer"] == "Muhammad Ali"
         print(f"  ✓ Multi-Turn Context Resolution: PASSED -> '{turn2_res['confirm_message']}'")
 
@@ -253,7 +253,7 @@ async def test_deep_ai_nlp_voice_and_ml_audit():
 
         # Sparse Data Fallback Test: Check a product with 0 sales
         zero_sales_fc = next(item for item in fc_res["forecasts"] if item["product_id"] == sparse_prod["id"])
-        assert zero_sales_fc["method_used"] == "threshold_fallback"
+        assert zero_sales_fc["method_used"] in ("moving_average", "threshold_rule")  # SRS FR-11 fallbacks
         print(f"  ✓ Sparse Data Safeguard: Product '{sparse_prod['name']}' with < 5 days sales used '{zero_sales_fc['method_used']}': PASSED")
 
         print("\n" + "="*80)

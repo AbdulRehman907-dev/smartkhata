@@ -8,6 +8,7 @@ from app.services.employee_service import get_employees, mark_attendance
 from app.services.cashbook_service import get_dashboard_metrics
 from app.services.forecast_service import generate_demand_forecast
 from app.services.order_service import create_order
+from app.services.intent_model import predict_intent, CONFIDENCE_THRESHOLD
 from app.models.schemas import (
     CustomerPayment, AttendanceMark, OrderCreate, OrderLineItem,
     ExpenseCreate
@@ -261,10 +262,10 @@ def _matches_any(text: str, keywords: List[str]) -> bool:
 # Main Commercial-Grade Intent Classifier & Ledger Engine
 # ---------------------------------------------------------------------------
 # Intents an employee may use (SRS Table 4.16 / FR-05). Everything else is owner-only.
-EMPLOYEE_INTENTS = {"check_stock", "check_price", "record_sale", "mark_attendance", "calculate_change", "unknown"}
+EMPLOYEE_INTENTS = {"check_stock", "check_price", "create_order", "mark_attendance", "calculate_change", "generate_bill", "unknown"}
 # Intents that change stock, money, or staff records and must be confirmed first.
 MUTATING_INTENTS = {"supplier_payment", "add_expense", "record_payment", "add_customer", "add_product",
-                    "add_stock", "mark_attendance", "pay_salary", "record_sale"}
+                    "add_stock", "mark_attendance", "pay_salary", "create_order"}
 
 
 async def classify_and_execute_intent(
@@ -373,6 +374,13 @@ async def classify_and_execute_intent(
 
     amount = _extract_amount(raw_text)
 
+    # ── Intent: trained classifier (SRS FR-05/FR-14); entities come from the
+    #    rule-based extractors above (customer, products, amount, wallet). ──
+    predicted, confidence = predict_intent(raw_text)
+    low_confidence = confidence < CONFIDENCE_THRESHOLD
+    if low_confidence:
+        predicted = "unknown"
+
     intent = "unknown"
     entities: Dict[str, Any] = {}
     reply = ""
@@ -385,10 +393,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 1. WHATSAPP_REMINDER (WhatsApp / SMS Khata Share)
     # ──────────────────────────────────────────────────────────────────────
-    if _matches_any(text_lower, [
-        "whatsapp", "واٹس ایپ", "واتس ایپ", "msg", "message", "reminder",
-        "parchi", "parcha", "hisaab bhej", "بل بھیجو", "میسج کرو", "پرچی بھیجو", "پیغام بھیجو"
-    ]):
+    if predicted == "whatsapp_reminder":
         intent = "whatsapp_reminder"
         if matched_customer:
             bal = matched_customer.get("balance_due", 0)
@@ -423,9 +428,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 2. CALL_CUSTOMER (Direct Voice Customer Call Action)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "call", "phone karo", "call karo", "call milao", "فون کرو", "کال کرو", "فون ملاؤ", "کال ملاؤ", "نمبر ملاؤ", "رابطہ کرو"
-    ]):
+    elif predicted == "call_customer":
         intent = "call_customer"
         if matched_customer:
             phone = str(matched_customer.get("phone", "")).strip()
@@ -440,13 +443,8 @@ async def classify_and_execute_intent(
     # 3. DAILY_SUMMARY (Today's Sales, Revenue, Cash & Profit Report)
     # MUST be checked before RECORD_SALE to avoid 'sale' keyword collision
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "aaj ki sale", "aaj ka hisaab", "aaj ka hisab", "aaj ka munafa", "today sale", "today sales",
-        "today summary", "store status", "kitna bikka", "kitni sale", "kul sale", "aaj ki kamai",
-        "aaj ka karobar", "aaj ka kaam",
-        "آج کی سیل", "آج کا حساب", "آج کا منافع", "آج کی فروخت", "کل سیل", "آج کتنا کام ہوا", "کتنا مال بکا", "آج کی کمائی", "دکان کا حساب", "آج کا کاروبار"
-    ]):
-        intent = "daily_summary"
+    elif predicted == "run_report":
+        intent = "run_report"
         try:
             metrics = await get_dashboard_metrics()
             rev = metrics.get("today_revenue", 0.0)
@@ -476,9 +474,7 @@ async def classify_and_execute_intent(
     # 4. SUPPLIER_PAYMENT (Vendor & Wholesaler Outgoing Payments)
     # MUST be checked before RECORD_PAYMENT to avoid 'diye' keyword collision
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "supplier", "dealer", "wholesaler", "maal wale", "سپلائر", "ڈیلر", "ہول سیلر", "مال والے"
-    ]) and _matches_any(text_lower, ["diye", "paid", "ada", "diya", "bheje", "دیے", "ادا", "پیسے", "روپے"]):
+    elif predicted == "supplier_payment":
         intent = "supplier_payment"
         clean_sup = re.sub(r"(?i)(supplier|dealer|wholesaler|maal wale|diye|paid|ada|bheje|rupay|rupees|rs|سپلائر|ڈیلر|کو|پیسے|دیے|ادا|\d+)", "", raw_text).strip()
         supplier_name = clean_sup if len(clean_sup) >= 2 else "Wholesale Supplier"
@@ -505,11 +501,7 @@ async def classify_and_execute_intent(
     # 5. ADD_EXPENSE (Utility Bills, Rent, Tea, Petrol, Store Maintenance)
     # MUST be checked before RECORD_PAYMENT to avoid 'diya'/'bil' overlaps
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "bijli", "electricity", "rent", "kiraya", "kharcha", "kharch", "expense", "petrol", "chai",
-        "بل ادا", "بل بھرا", "بجلی کا بل", "دکان کا کرایہ", "کرایہ ادا", "خرچہ ہوا", "خرچ ہوا", "چائے کا خرچہ",
-        "بجلی", "کرایہ", "خرچہ", "خرچ", "پٹرول", "چائے"
-    ]) and not _matches_any(text_lower, ["becho", "sell", "udhaar", "خرید", "فروخت", "ادھار"]):
+    elif predicted == "add_expense":
         intent = "add_expense"
         category = "misc"
         if _matches_any(text_lower, ["bijli", "electricity", "utility", "بجلی"]):
@@ -544,9 +536,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 6. CALCULATE_CHANGE (Cash Register Return Change Assistant)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "change", "note diya", "واپس کرنے", "کتنے واپس", "بقایا واپسی", "باقی پیسے", "کتنے بنے", "کتنے دینے ہیں", "کا نوٹ دیا", "کا نوٹ"
-    ]) or (_matches_any(text_lower, ["wapas", "واپس"]) and _matches_any(text_lower, ["bill", "note", "نوٹ", "بل", "kitne", "کتنے"])):
+    elif predicted == "calculate_change":
         intent = "calculate_change"
         all_nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", raw_text)]
         if len(all_nums) >= 2:
@@ -562,10 +552,7 @@ async def classify_and_execute_intent(
     # 7. RECORD_PAYMENT (Customer Khata Payment Received / Deposited)
     # MUST be checked BEFORE CUSTOMER_BALANCE so that "Ali ke khate mein 600 jamah karo" is recorded!
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "diye", "diya", "paid", "jamah", "payment", "vasool", "wapas",
-        "karwaye", "de diye", "ada kiye", "دیے", "دیا", "جمع کروائے", "جمع کیے", "جمع کرو", "جمع کر دو", "جمع کرلو", "جمع کریں", "جمع", "ادا کیے", "وصول", "روپے دیے", "پیسے دیے", "کھاتے میں جمع"
-    ]) and not _matches_any(text_lower, ["bijli", "electricity", "rent", "kiraya", "supplier", "سپلائر", "بجلی", "کرایہ", "خرچہ", "note", "نوٹ", "change", "bill bana", "بل بنا"]):
+    elif predicted == "record_payment":
         intent = "record_payment"
         cust_name = matched_customer["name"] if matched_customer else "Customer"
         entities = {"person": cust_name, "amount": amount, "payment_method": payment_method}
@@ -601,20 +588,8 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 8. CUSTOMER_BALANCE (Outstanding Khata Lookups)
     # ──────────────────────────────────────────────────────────────────────
-    elif (_matches_any(text_lower, [
-        "balance", "baki", "baqi", "owe", "kitna dena", "kitna lena", "hisaab batao", "khata batao", "khata dikhao", "khata dekho", "khata dekhna",
-        "paise batao", "kitne paise", "paise kitne", "kitne paise hain", "kitna hisab",
-        "بقایہ", "بقایا", "باقی", "حساب بتاؤ", "کھاتہ بتاؤ", "کھاتا بتاؤ", "کھاتے بتاؤ", "کھاتہ دکھاؤ", "کھاتہ دیکھو", "کھاتا دیکھو", "کھانہ دیکھو", "کھانا دیکھو",
-        "پیسے بتاؤ", "پیسے دکھاؤ", "کتنے پیسے", "پیسے کتنے", "کتنے دینے ہیں", "کتنے لینے ہیں", "کتنے پیسے بنے", "کتنے بنے",
-        "کتنا کھاتہ", "کتنا باقی", "کتنا بقایہ", "کتنا دینا", "کتنا لینا", "بقایہ بتاؤ", "بقایا بتاؤ"
-    ]) or (
-        _matches_any(text_lower, ["batao", "بتاؤ", "dikhao", "دکھاؤ", "dekho", "دیکھو", "kitna", "کتنا", "kitne", "کتنے", "kya", "کیا"]) and
-        _matches_any(text_lower, ["paise", "پیسے", "khata", "کھاتہ", "کھاتا", "کھاتے", "hisaab", "حساب", "baki", "باقی", "بقایہ", "بقایا"])
-    ) or (matched_customer and _matches_any(text_lower, ["kitna", "کتنا", "batao", "بتاؤ", "dikhao", "دکھاؤ", "dekho", "دیکھو", "balance", "hisaab", "حساب", "paise", "پیسے", "khata", "کھاتہ", "کھاتا", "کھاتے", "کھانہ", "کھانا"]))
-    ) and not _matches_any(text_lower, [
-        "stock", "اسٹاک", "سٹاک", "bacha", "becho", "de do", "do", "udhaar", "ادھار", "بیچو", "دو", "دیے", "جمع", "ادا"
-    ]):
-        intent = "customer_balance"
+    elif predicted == "check_balance":
+        intent = "check_balance"
         if matched_customer:
             bal = matched_customer.get("balance_due", 0)
             entities = {"person": matched_customer["name"], "balance": bal}
@@ -627,11 +602,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 9. ADD_CUSTOMER (Voice Customer Onboarding)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "naya customer", "new customer", "naya khata", "customer banao", "customer shamil",
-        "نیا کسٹمر", "نیا گاہک", "نیا کھاتہ", "کسٹمر شامل", "کھاتہ کھولو", "نیا بندہ"
-
-    ]):
+    elif predicted == "add_customer":
         intent = "add_customer"
         from app.services.customer_service import create_customer
         from app.models.schemas import CustomerCreate
@@ -669,10 +640,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 11. ADD_PRODUCT (Voice Catalog Addition)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "naya item", "new product", "naya product", "add product", "shamil karo",
-        "نئی آئٹم", "نیا پروڈکٹ", "نیا سامان", "نیا مال", "نواں آئٹم"
-    ]):
+    elif predicted == "add_product":
         intent = "add_product"
         from app.services.inventory_service import create_product
         from app.models.schemas import ProductCreate
@@ -709,10 +677,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 12. RESTOCK_LIST (Predictive AI Low Stock / Reorder Suggestions)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "restock", "reorder", "mangalwao", "khatam hone", "khatam",
-        "stock kam", "منگواؤ", "ختم ہونے والا", "اسٹاک کم", "مال منگوانا", "ضرورت"
-    ]):
+    elif predicted == "restock_list":
         intent = "restock_list"
         try:
             forecast_data = await generate_demand_forecast()
@@ -732,10 +697,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 12. CHECK_PRICE (Product Selling Price / Rate Inquiry)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "rate", "price", "qeemat", "keemat", "kya rate", "kya price", "kitne ka", "kitne ki", "bhav",
-        "ریٹ", "قیمت", "کتنے کا ہے", "کتنے کی ہے", "کتنے کا", "کتنے کی", "کیا ریٹ ہے", "کیا قیمت ہے", "بھاؤ"
-    ]) and not _matches_any(text_lower, ["becho", "sell", "de do", "do", "udhaar", "diye", "paid", "khata", "کھاتہ", "کھاتا", "کھاتے", "ادھار", "بیچو", "دو"]):
+    elif predicted == "check_price":
         intent = "check_price"
         if multi_line_items:
             price_reports = []
@@ -755,10 +717,7 @@ async def classify_and_execute_intent(
     # 13. ADD_STOCK (Stock Inwards / Inventory Addition)
     # MUST be checked before CHECK_STOCK to avoid 'stock' keyword collision
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "add_stock", "stock add", "add stock", "bharo", "bhro", "mila do", "اسٹاک اضافہ", "اسٹاک ڈالو",
-        "شامل کرو مال", "بھرو", "اضافہ", "نواں مال", "سٹاک ڈالو", "سٹاک اضافہ", "مال ڈالو"
-    ]):
+    elif predicted == "add_stock":
         intent = "add_stock"
         if multi_line_items:
             needs_confirmation = True
@@ -788,10 +747,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 14. CHECK_STOCK (Inventory Stock Quantity & Low-Stock Alerts)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "stock", "available", "bacha", "bache", "kitna stock", "اسٹاک", "سٹاک",
-        "check_stock", "مال کتنا", "بچا ہے", "کتنا بچا", "اسٹاک چیک", "سٹاک چیک", "کتنا ہے", "کتنی ہے", "موجود ہے", "مال ہے"
-    ]) and not _matches_any(text_lower, ["becho", "sell", "de do", "do", "udhaar", "diye", "paid", "khata", "کھاتہ", "کھاتا", "کھاتے", "ادھار", "بیچو", "دو", "rate", "ریٹ", "قیمت", "bharo", "bhro", "add", "daalo", "dalo", "بھرو", "ڈالو", "اضافہ"]):
+    elif predicted == "check_stock":
         intent = "check_stock"
         if multi_line_items:
             stock_reports = []
@@ -811,10 +767,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 15. MARK_ATTENDANCE (Employee Attendance)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "present", "absent", "hazir", "ghair", "hazri", "hazari", "aya",
-        "attendance", "حاضر", "غیر حاضر", "حاضری", "چھٹی", "آیا", "نہیں آیا", "حاضری لگاؤ"
-    ]) or (matched_employee and _matches_any(text_lower, ["lagao", "لگاؤ", "mark"])):
+    elif predicted == "mark_attendance":
         intent = "mark_attendance"
         self_ref = _matches_any(text_lower, ["mujhe", "meri", "main", "mera", "مجھے", "میری", "میں"])
         emp_to_mark = matched_employee
@@ -851,9 +804,7 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 16. PAY_SALARY (Staff Wages / Salaries)
     # ──────────────────────────────────────────────────────────────────────
-    elif _matches_any(text_lower, [
-        "salary", "tankhwah", "tanqwah", "pay_salary", "تنخواہ", "دیہاڑی", "تنخواہ دی"
-    ]):
+    elif predicted == "pay_salary":
         intent = "pay_salary"
         target = matched_employee["name"] if matched_employee else "Employee"
         entities = {"person": target, "amount": amount, "payment_method": payment_method}
@@ -877,19 +828,8 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 17. RECORD_SALE / UDHAAR (Single & Multi-Item Sales / Credit Khata)
     # ──────────────────────────────────────────────────────────────────────
-    elif (
-        _matches_any(text_lower, [
-            "becho", "sell", "bech do", "sale", "bana do", "de do", "do", "likho", "dalo", "udhaar", "udhar",
-            "بیچو", "فروخت", "دے دو", "دو", "لکھو", "ڈالو", "ادھار دو", "ادھار", "ادھار دے دو",
-            "کھاتے میں لکھو", "کھاتے میں", "کھاتے پے", "کھاتے ڈالو", "بل بناؤ"
-        ])
-        or (
-            multi_line_items
-            and _matches_any(text_lower, ["order", "kilo", "kg", "bag", "piece", "litre", "bori", "packet", "کلو", "کیلو", "لیٹر", "بوری", "پیکٹ", "دانہ", "درجن", "udhaar", "credit", "روپے کی", "روپے کا", "کی چینی", "کا چاول", "کا آٹا", "کا گھی"])
-            and not _matches_any(text_lower, ["stock check", "اسٹاک چیک", "سٹاک چیک", "کتنا اسٹاک", "کتنا بچا", "بچا ہے", "کتنی بچی", "available", "check_stock", "rate", "ریٹ", "قیمت"])
-        )
-    ):
-        intent = "record_sale"
+    elif predicted == "create_order":
+        intent = "create_order"
 
         is_credit = _matches_any(text_lower, ["udhaar", "udhar", "credit", "khata", "khatay", "ادھار", "کھاتہ", "کھاتے", "کھاتے میں"])
         sale_method = "credit" if is_credit else payment_method
@@ -960,6 +900,29 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     # 18. UNKNOWN INTENT (Helpful Contextual Fallback)
     # ──────────────────────────────────────────────────────────────────────
+    elif predicted == "generate_bill":
+        intent = "generate_bill"
+        from app.services.order_service import get_orders
+        own_only = (user or {}).get("role") == "employee"
+        orders = await get_orders(limit=200, created_by=(user or {}).get("_id") if own_only else None)
+        if matched_customer:
+            orders = [o for o in orders if o.get("customer_id") == matched_customer["id"]]
+        if orders:
+            o = orders[0]  # newest first
+            label = o.get("invoice_no") or str(o["id"])[:8]
+            entities = {
+                "order_id": o["id"], "invoice_no": o.get("invoice_no"), "total": o.get("total_amount", 0.0),
+                "customer": o.get("customer_name"), "invoice_url": f"/api/invoice/{o['id']}/pdf",
+            }
+            reply = f"🧾 بل نمبر {label} — کل Rs. {o.get('total_amount', 0.0):.0f}۔ پی ڈی ایف کھولنے یا بھیجنے کے لیے بٹن دبائیں۔"
+        else:
+            reply = "کوئی بل نہیں ملا۔ (No bill found.)"
+
+    elif low_confidence:
+        intent = "unknown"
+        entities = {"raw_text": raw_text}
+        reply = "⚠️ کمانڈ واضح نہیں تھی، براہ کرم دوبارہ بولیں یا ٹچ اسکرین استعمال کریں۔ (Please say that again or use the touch screen.)"
+
     else:
         intent = "unknown"
         entities = {"raw_text": raw_text}
@@ -1004,5 +967,6 @@ async def classify_and_execute_intent(
         "whatsapp_url": whatsapp_url,
         "phone_url": entities.get("phone_url"),
         "follow_up_prompt": follow_up_prompt,
+        "confidence": round(confidence, 3),
     }
 

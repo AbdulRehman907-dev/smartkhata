@@ -1,6 +1,6 @@
 import uuid
 from typing import List, Optional, Dict, Any
-from app.database import get_database, get_current_shop, run_transaction
+from app.database import get_database, get_raw_database, get_current_shop, run_transaction
 from app.models.schemas import EmployeeCreate, AttendanceMark, utc_now_iso
 from app.auth.security import hash_password
 
@@ -288,3 +288,93 @@ async def create_employee(*args, **kwargs) -> Dict[str, Any]:
 async def create_leave_request(*args, **kwargs) -> Dict[str, Any]:
     """Leave: one attendance record per day plus the leave record. Runs as one database transaction."""
     return await run_transaction(_create_leave_request_tx, *args, **kwargs)
+
+
+# ── Employee & account management (SRS UC-13, FR-15) ─────────────────────────
+async def _with_username(emp: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if emp and emp.get("user_account_id"):
+        u = await get_raw_database()["users"].find_one({"_id": emp["user_account_id"], "shop_id": get_current_shop()})
+        emp["username"] = u.get("username") if u else None
+    return emp
+
+
+async def update_employee(employee_id: str, data) -> Optional[Dict[str, Any]]:
+    db = get_database()
+    changes = {k: v for k, v in data.model_dump().items() if v is not None}
+    if "salary_type" in changes:
+        changes["salary_type"] = changes["salary_type"].lower()
+        if changes["salary_type"] not in ("monthly", "daily"):
+            raise ValueError("Salary type must be monthly or daily.")
+    if changes.get("salary_rate", 1) < 0 or changes.get("casual_leave_quota", 0) < 0 or changes.get("sick_leave_quota", 0) < 0:
+        raise ValueError("Salary and leave quotas cannot be negative.")
+    if not await db["employees"].find_one({"_id": employee_id}):
+        return None
+    changes["updated_at"] = utc_now_iso()
+    await db["employees"].update_one({"_id": employee_id}, {"$set": changes})
+    if "name" in changes:
+        emp = await db["employees"].find_one({"_id": employee_id})
+        if emp.get("user_account_id"):
+            await get_raw_database()["users"].update_one(
+                {"_id": emp["user_account_id"], "shop_id": get_current_shop()}, {"$set": {"name": changes["name"]}})
+    return await _with_username(await get_employee_by_id(employee_id))
+
+
+async def set_employee_active(employee_id: str, active: bool) -> Optional[Dict[str, Any]]:
+    """Deactivating excludes the employee from payroll and stops the login at once."""
+    db = get_database()
+    emp = await db["employees"].find_one({"_id": employee_id})
+    if not emp:
+        return None
+    await db["employees"].update_one({"_id": employee_id}, {"$set": {"active": active, "updated_at": utc_now_iso()}})
+    if emp.get("user_account_id"):
+        await get_raw_database()["users"].update_one(
+            {"_id": emp["user_account_id"], "shop_id": get_current_shop()}, {"$set": {"is_active": active}})
+    return await _with_username(await get_employee_by_id(employee_id))
+
+
+async def set_employee_login(employee_id: str, data) -> Optional[Dict[str, Any]]:
+    """Creates a login for the employee, or resets the password of the existing one."""
+    db = get_database()
+    raw = get_raw_database()
+    emp = await db["employees"].find_one({"_id": employee_id})
+    if not emp:
+        return None
+    if len(data.password or "") < 8:
+        raise ValueError("Password must be at least 8 characters.")
+    user = None
+    if emp.get("user_account_id"):
+        user = await raw["users"].find_one({"_id": emp["user_account_id"], "shop_id": get_current_shop()})
+    if user:
+        await raw["users"].update_one({"_id": user["_id"]}, {"$set": {
+            "hashed_password": hash_password(data.password), "failed_logins": 0, "locked_until": None,
+            "is_active": bool(emp.get("active", True)),
+        }})
+    else:
+        username = (data.username or "").strip()
+        if not username:
+            raise ValueError("Choose a username for the new login.")
+        if await raw["users"].find_one({"username": username}):
+            raise ValueError(f"Username '{username}' is already taken.")
+        user_id = str(uuid.uuid4())
+        await raw["users"].insert_one({
+            "_id": user_id, "username": username, "hashed_password": hash_password(data.password),
+            "name": emp.get("name"), "role": "employee", "employee_id": employee_id,
+            "shop_id": get_current_shop(), "is_active": bool(emp.get("active", True)),
+            "failed_logins": 0, "locked_until": None, "created_at": utc_now_iso(),
+        })
+        await db["employees"].update_one({"_id": employee_id}, {"$set": {"user_account_id": user_id}})
+    return await _with_username(await get_employee_by_id(employee_id))
+
+
+async def disable_employee_login(employee_id: str) -> Optional[Dict[str, Any]]:
+    emp = await get_database()["employees"].find_one({"_id": employee_id})
+    if not emp:
+        return None
+    if emp.get("user_account_id"):
+        await get_raw_database()["users"].update_one(
+            {"_id": emp["user_account_id"], "shop_id": get_current_shop()}, {"$set": {"is_active": False}})
+    return await _with_username(await get_employee_by_id(employee_id))
+
+
+async def get_employees_with_logins(active_only: bool = False) -> List[Dict[str, Any]]:
+    return [await _with_username(e) for e in await get_employees(active_only)]

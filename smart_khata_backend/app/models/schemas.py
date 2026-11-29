@@ -204,7 +204,21 @@ class EmployeeResponse(BaseModel):
     remaining_sick_leaves: int = 8
     active: bool = True
     user_account_id: Optional[str] = None
+    username: Optional[str] = None
     updated_at: str
+
+class EmployeeUpdate(BaseModel):
+    name: Optional[str] = None
+    role_title: Optional[str] = None
+    salary_type: Optional[str] = None
+    salary_rate: Optional[float] = None
+    phone: Optional[str] = None
+    casual_leave_quota: Optional[int] = None
+    sick_leave_quota: Optional[int] = None
+
+class EmployeeLogin(BaseModel):
+    username: Optional[str] = None  # required only when the employee has no login yet
+    password: str
 
 class LeaveRequestCreate(BaseModel):
     employee_id: str
@@ -370,6 +384,7 @@ class VoiceIntentResponse(BaseModel):
     follow_up_prompt: Optional[str] = None
     action_token: Optional[str] = None
     refused: Optional[bool] = False
+    confidence: Optional[float] = None # classifier confidence; below 0.60 the user is asked to repeat
 
 class VoiceConfirmRequest(BaseModel):
     action_token: str

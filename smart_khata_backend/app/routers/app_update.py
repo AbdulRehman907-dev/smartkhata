@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
+from typing import Optional
+import hashlib
 from pydantic import BaseModel
 
 router = APIRouter(tags=["OTA App Updates"])
@@ -27,6 +29,24 @@ class AppVersionResponse(BaseModel):
     release_notes_en: str = "New version with 17 Voice AI features, automatic mic silence turn-off, and customer khata enhancements."
     file_size_mb: float = 50.4
     is_critical: bool = False
+    sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
+
+_sha_cache: dict = {}
+
+
+def apk_sha256(path: Path) -> str:
+    """SHA-256 of the APK, cached until the file changes."""
+    stat = path.stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if key not in _sha_cache:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        _sha_cache.clear()
+        _sha_cache[key] = h.hexdigest()
+    return _sha_cache[key]
+
 
 def get_apk_file_and_size():
     for p in POSSIBLE_APK_PATHS:
@@ -38,8 +58,9 @@ def get_apk_file_and_size():
 @router.get("/api/app/version", response_model=AppVersionResponse)
 async def get_app_version():
     """Returns the latest available mobile app version metadata for OTA checks."""
-    _, size_mb = get_apk_file_and_size()
+    apk_path, size_mb = get_apk_file_and_size()
     return AppVersionResponse(
+        sha256=apk_sha256(apk_path) if apk_path and apk_path.exists() else None,
         current_version="1.0.1",
         version_code=2,
         download_url="/api/app/download",

@@ -5,6 +5,7 @@ class Customer {
   final String address;
   final String type; // regular, farmer, business
   final double balanceDue;
+  final double creditLimit; // 0 = no limit (owner may exceed it)
   final String updatedAt;
 
   Customer({
@@ -14,6 +15,7 @@ class Customer {
     required this.address,
     required this.type,
     required this.balanceDue,
+    this.creditLimit = 0.0,
     required this.updatedAt,
   });
 
@@ -25,6 +27,7 @@ class Customer {
       address: json['address'] ?? '',
       type: json['type'] ?? 'regular',
       balanceDue: (json['balance_due'] as num?)?.toDouble() ?? 0.0,
+      creditLimit: (json['credit_limit'] as num?)?.toDouble() ?? 0.0,
       updatedAt: json['updated_at'] ?? '',
     );
   }

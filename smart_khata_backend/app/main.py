@@ -14,7 +14,7 @@ DEMO_SHOP_ID = "shop-demo"
 TENANT_COLLECTIONS = [
     "users", "products", "suppliers", "purchases", "customers", "orders", "returns", "khata_history",
     "employees", "attendance", "leave_requests", "payroll", "payroll_runs", "expenses", "cashbook",
-    "stock_adjustments", "supplier_payments", "voice_actions", "customer_payments", "purchase_orders",
+    "stock_adjustments", "supplier_payments", "voice_actions", "voice_feedback", "wallet_transfers", "customer_payments", "purchase_orders",
 ]
 
 

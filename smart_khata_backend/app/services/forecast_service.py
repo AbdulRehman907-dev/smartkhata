@@ -1,6 +1,20 @@
+"""Smart Restock demand forecast (SRS FR-11, UC-08; SDD 6.6).
+
+For each product, daily NET sales (sales minus customer returns) over the last
+30 days are used to predict the next 7 days:
+
+  * product younger than 7 days  -> threshold rule only (too new to forecast)
+  * fewer than 5 days with sales -> moving average of daily net sales x 7
+  * otherwise                    -> scikit-learn Linear Regression on the series
+
+A product is on the restock list when  stock - predicted demand <= threshold,
+with  reorder = ceil(predicted + threshold - stock), never below 0.
+The list is ordered by days of stock left. Forecasts are advisory only.
+"""
 import math
 from datetime import datetime, timedelta, timezone
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+
 import numpy as np
 from sklearn.linear_model import LinearRegression
 
@@ -8,104 +22,96 @@ from app.database import get_database
 from app.models.schemas import utc_now_iso
 from app.services.inventory_service import get_products
 
+WINDOW_DAYS = 30
+HORIZON_DAYS = 7
+MIN_SALE_DAYS_FOR_REGRESSION = 5
+MIN_PRODUCT_AGE_DAYS = 7
+
+
+def _parse(ts: Optional[str]) -> Optional[datetime]:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
 async def generate_demand_forecast() -> Dict[str, Any]:
     db = get_database()
-    now_dt = datetime.now(timezone.utc)
-    thirty_days_ago = now_dt - timedelta(days=30)
-    thirty_days_ago_str = thirty_days_ago.isoformat()
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=WINDOW_DAYS)).isoformat()
 
-    # 1. Fetch all products
     products = await get_products()
+    daily = {p["id"]: [0.0] * WINDOW_DAYS for p in products}
 
-    # 2. Fetch orders from the last 30 days
-    cursor = db["orders"].find({"created_at": {"$gte": thirty_days_ago_str}})
-    recent_orders = await cursor.to_list(10000)
+    def add(ts, lines, sign):
+        dt = _parse(ts)
+        if not dt:
+            return
+        diff = (now.date() - dt.date()).days
+        if 0 <= diff < WINDOW_DAYS:
+            idx = WINDOW_DAYS - 1 - diff  # 0 = oldest day, 29 = today
+            for line in lines:
+                pid = line.get("product_id")
+                if pid in daily:
+                    daily[pid][idx] += sign * float(line.get("quantity", 0.0))
 
-    # 3. Aggregate daily quantity sold per product for days 0..29
-    # Day 0 is 29 days ago, Day 29 is today
-    product_daily_sales: Dict[str, Dict[int, float]] = {p["id"]: {d: 0.0 for d in range(30)} for p in products}
+    for o in await db["orders"].find({"created_at": {"$gte": since}}).to_list(20000):
+        add(o.get("created_at"), o.get("line_items", []), +1)
+    for r in await db["returns"].find({"created_at": {"$gte": since}}).to_list(20000):
+        add(r.get("created_at"), r.get("lines", []), -1)
 
-    for order in recent_orders:
-        created_at_str = order.get("created_at")
-        if not created_at_str:
-            continue
-        try:
-            order_dt = datetime.fromisoformat(created_at_str.replace("Z", "+00:00"))
-        except Exception:
-            continue
-
-        days_diff = (now_dt.date() - order_dt.date()).days
-        if 0 <= days_diff < 30:
-            day_idx = 29 - days_diff # 0 is 29 days ago, 29 is today
-            for line in order.get("line_items", []):
-                p_id = line.get("product_id")
-                qty = line.get("quantity", 0.0)
-                if p_id in product_daily_sales:
-                    product_daily_sales[p_id][day_idx] += qty
-
-    forecast_items: List[Dict[str, Any]] = []
-
+    items: List[Dict[str, Any]] = []
     for p in products:
-        p_id = p["id"]
-        daily_series = [product_daily_sales[p_id][d] for d in range(30)]
-        
-        distinct_sale_days = sum(1 for qty in daily_series if qty > 0)
-        total_qty_sold_30d = sum(daily_series)
-        avg_daily_sales = total_qty_sold_30d / 30.0
+        pid = p["id"]
+        stock = float(p.get("current_stock", 0.0))
+        threshold = float(p.get("low_stock_threshold", 5.0))
+        created = _parse(p.get("created_at"))
+        age_days = (now.date() - created.date()).days if created else WINDOW_DAYS
 
-        curr_stock = p.get("current_stock", 0.0)
-        threshold = p.get("low_stock_threshold", 5.0)
+        window = max(1, min(WINDOW_DAYS, age_days + 1))
+        series = [max(0.0, q) for q in daily[pid][-window:]]
+        sale_days = sum(1 for q in series if q > 0)
+        avg_daily = sum(series) / window
 
-        if distinct_sale_days >= 5:
-            # Fit scikit-learn LinearRegression model: X (day index 0..29), Y (quantity sold)
-            X = np.array(range(30)).reshape(-1, 1)
-            y = np.array(daily_series)
-
-            model = LinearRegression()
-            model.fit(X, y)
-
-            # Predict demand for next 7 days (days 30 to 36)
-            next_7_days_X = np.array(range(30, 37)).reshape(-1, 1)
-            predicted_daily = model.predict(next_7_days_X)
-            # Clip negative predictions to 0
-            predicted_daily_clipped = np.clip(predicted_daily, 0, None)
-            predicted_7day_demand = float(np.sum(predicted_daily_clipped))
-            method_used = "linear_regression"
+        if age_days < MIN_PRODUCT_AGE_DAYS:
+            method = "threshold_rule"
+            predicted = avg_daily * HORIZON_DAYS
+            needs = stock <= threshold
         else:
-            # Fallback rule for insufficient history
-            predicted_7day_demand = round(avg_daily_sales * 7, 2)
-            method_used = "threshold_fallback"
+            if sale_days >= MIN_SALE_DAYS_FOR_REGRESSION:
+                method = "linear_regression"
+                X = np.arange(window).reshape(-1, 1)
+                model = LinearRegression().fit(X, np.array(series))
+                future = model.predict(np.arange(window, window + HORIZON_DAYS).reshape(-1, 1))
+                predicted = float(np.clip(future, 0, None).sum())
+            else:
+                method = "moving_average"
+                predicted = avg_daily * HORIZON_DAYS
+            needs = (stock - predicted) <= threshold
 
-        # Determine restock flag
-        needs_restock = False
-        suggested_reorder_qty = 0.0
+        reorder = max(0, math.ceil(predicted + threshold - stock)) if needs else 0
+        per_day = predicted / HORIZON_DAYS
+        days_left = round(stock / per_day, 1) if per_day > 0 else None
 
-        if method_used == "linear_regression":
-            if predicted_7day_demand > curr_stock:
-                needs_restock = True
-                suggested_reorder_qty = math.ceil(predicted_7day_demand - curr_stock)
-            elif curr_stock <= threshold:
-                needs_restock = True
-                suggested_reorder_qty = math.ceil(max(threshold * 2 - curr_stock, predicted_7day_demand))
-        else:
-            if curr_stock <= threshold:
-                needs_restock = True
-                suggested_reorder_qty = math.ceil(max(threshold * 2 - curr_stock, 10.0))
-
-        forecast_items.append({
-            "product_id": p_id,
+        items.append({
+            "product_id": pid,
             "product_name": p["name"],
-            "current_stock": curr_stock,
+            "unit": p.get("unit", ""),
+            "current_stock": stock,
             "low_stock_threshold": threshold,
-            "historical_days_with_sales": distinct_sale_days,
-            "avg_daily_sales": round(avg_daily_sales, 2),
-            "predicted_7day_demand": round(predicted_7day_demand, 2),
-            "needs_restock": needs_restock,
-            "suggested_reorder_qty": float(suggested_reorder_qty),
-            "method_used": method_used
+            "historical_days_with_sales": sale_days,
+            "avg_daily_sales": round(avg_daily, 2),
+            "predicted_7day_demand": round(predicted, 2),
+            "days_of_stock_left": days_left,
+            "needs_restock": bool(needs),
+            "suggested_reorder_qty": float(reorder),
+            "method_used": method,
         })
 
-    return {
-        "forecasts": forecast_items,
-        "generated_at": utc_now_iso()
-    }
+    # Most urgent first: products needing restock, then by days of stock left
+    items.sort(key=lambda i: (not i["needs_restock"],
+                              i["days_of_stock_left"] if i["days_of_stock_left"] is not None else (0 if i["current_stock"] <= i["low_stock_threshold"] else 1e9)))
+    return {"forecasts": items, "generated_at": utc_now_iso()}

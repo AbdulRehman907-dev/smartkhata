@@ -17,6 +17,7 @@ import 'reports_screen.dart';
 import 'voice_command_screen.dart';
 import 'sync_screen.dart';
 import 'cashbook_screen.dart';
+import 'employees_screen.dart';
 import 'login_screen.dart';
 import '../core/update_manager.dart';
 import '../core/database_helper.dart';
@@ -1792,6 +1793,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onTap: () {
                     Navigator.pop(context);
                     _navigateTo(const CashbookScreen());
+                  },
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.badge, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('Employees & Logins', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _navigateTo(const EmployeesScreen());
                   },
                 ),
                 const SizedBox(height: 4),

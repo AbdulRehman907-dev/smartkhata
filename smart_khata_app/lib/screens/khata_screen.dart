@@ -91,6 +91,8 @@ class _KhataScreenState extends State<KhataScreen> {
     final phoneController = TextEditingController(text: customer?.phone ?? '');
     final addressController = TextEditingController(text: customer?.address ?? '');
     final openingBalanceController = TextEditingController(text: '0');
+    final creditLimitController = TextEditingController(
+        text: (customer != null && customer.creditLimit > 0) ? customer.creditLimit.toStringAsFixed(0) : '');
 
     String selectedType = customer?.type ?? 'regular';
     String matchedTypeOption = _customerTypes.firstWhere(
@@ -193,6 +195,19 @@ class _KhataScreenState extends State<KhataScreen> {
                   ),
                   const SizedBox(height: 12),
 
+                  // Credit limit (SRS UC-03): employees cannot sell beyond it; the owner can
+                  Text('Credit Limit (ادھار کی حد)', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: creditLimitController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. 5000 (leave empty for no limit)',
+                      prefixIcon: Icon(Icons.speed_outlined, color: AppConstants.textMuted),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
                   // 5. Opening Balance (Only for new customers)
                   if (!isEditing) ...[
                     Text('Opening Udhaar Balance (پہلے سے ادھار)', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
@@ -246,6 +261,7 @@ class _KhataScreenState extends State<KhataScreen> {
                                   'phone': phone,
                                   'address': address,
                                   'type': typeClean,
+                                  'credit_limit': double.tryParse(creditLimitController.text.trim()) ?? 0.0,
                                   if (!isEditing) 'opening_balance': openingBal,
                                 };
 

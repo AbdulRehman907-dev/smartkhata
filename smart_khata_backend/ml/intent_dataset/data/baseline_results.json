@@ -1,0 +1,187 @@
+{
+  "model": "TF-IDF char 2-5 grams + LogisticRegression",
+  "test_examples": 768,
+  "accuracy": 0.7904,
+  "macro_f1": 0.7739,
+  "accuracy_by_language": {
+    "ur": 0.5234,
+    "en": 0.7949,
+    "pa": 0.7312,
+    "rur": 0.9213,
+    "mix": 0.8793
+  },
+  "threshold": 0.6,
+  "share_below_threshold": 0.4245,
+  "accuracy_above_threshold": 0.9638,
+  "top_confusions": [
+    [
+      "check_price",
+      "check_stock",
+      30
+    ],
+    [
+      "add_product",
+      "check_price",
+      16
+    ],
+    [
+      "restock_list",
+      "check_stock",
+      12
+    ],
+    [
+      "check_balance",
+      "run_report",
+      11
+    ],
+    [
+      "run_report",
+      "check_stock",
+      8
+    ],
+    [
+      "record_payment",
+      "add_expense",
+      7
+    ],
+    [
+      "unknown",
+      "mark_attendance",
+      7
+    ],
+    [
+      "check_stock",
+      "add_stock",
+      6
+    ]
+  ],
+  "per_intent": {
+    "check_stock": {
+      "precision": 0.3707865168539326,
+      "recall": 0.8461538461538461,
+      "f1-score": 0.515625,
+      "support": 39.0
+    },
+    "create_order": {
+      "precision": 0.75,
+      "recall": 1.0,
+      "f1-score": 0.8571428571428571,
+      "support": 45.0
+    },
+    "check_balance": {
+      "precision": 0.6923076923076923,
+      "recall": 0.6428571428571429,
+      "f1-score": 0.6666666666666666,
+      "support": 42.0
+    },
+    "record_payment": {
+      "precision": 0.9166666666666666,
+      "recall": 0.7333333333333333,
+      "f1-score": 0.8148148148148148,
+      "support": 45.0
+    },
+    "add_expense": {
+      "precision": 0.7833333333333333,
+      "recall": 0.9791666666666666,
+      "f1-score": 0.8703703703703703,
+      "support": 48.0
+    },
+    "add_stock": {
+      "precision": 0.8536585365853658,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.8433734939759037,
+      "support": 42.0
+    },
+    "mark_attendance": {
+      "precision": 0.8541666666666666,
+      "recall": 1.0,
+      "f1-score": 0.9213483146067416,
+      "support": 41.0
+    },
+    "run_report": {
+      "precision": 0.717948717948718,
+      "recall": 0.6086956521739131,
+      "f1-score": 0.6588235294117647,
+      "support": 46.0
+    },
+    "pay_salary": {
+      "precision": 0.7954545454545454,
+      "recall": 1.0,
+      "f1-score": 0.8860759493670886,
+      "support": 35.0
+    },
+    "generate_bill": {
+      "precision": 0.975609756097561,
+      "recall": 0.8888888888888888,
+      "f1-score": 0.9302325581395349,
+      "support": 45.0
+    },
+    "unknown": {
+      "precision": 0.5625,
+      "recall": 0.23684210526315788,
+      "f1-score": 0.3333333333333333,
+      "support": 38.0
+    },
+    "supplier_payment": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 48.0
+    },
+    "whatsapp_reminder": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 33.0
+    },
+    "call_customer": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 34.0
+    },
+    "calculate_change": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 40.0
+    },
+    "add_customer": {
+      "precision": 0.9,
+      "recall": 1.0,
+      "f1-score": 0.9473684210526315,
+      "support": 36.0
+    },
+    "add_product": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 40.0
+    },
+    "check_price": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1-score": 0.0,
+      "support": 36.0
+    },
+    "restock_list": {
+      "precision": 1.0,
+      "recall": 0.6571428571428571,
+      "f1-score": 0.7931034482758621,
+      "support": 35.0
+    },
+    "accuracy": 0.7903645833333334,
+    "macro avg": {
+      "precision": 0.79854907536392,
+      "recall": 0.7856007276743757,
+      "f1-score": 0.7739444959907492,
+      "support": 768.0
+    },
+    "weighted avg": {
+      "precision": 0.8015053102149551,
+      "recall": 0.7903645833333334,
+      "f1-score": 0.7782531751818865,
+      "support": 768.0
+    }
+  }
+}

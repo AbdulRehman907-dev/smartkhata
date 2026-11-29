@@ -43,7 +43,7 @@ async def test_ai_intent_classification_and_ledger_mutation(client: AsyncClient,
     # 3. Customer balance query ("Muhammad Ali ka balance kitna hai")
     res_balance = await client.post("/api/ai/intent", json={"text": "Muhammad Ali ka balance kitna hai"}, headers=owner_headers)
     assert res_balance.status_code == 200
-    assert res_balance.json()["intent"] == "customer_balance"
+    assert res_balance.json()["intent"] == "check_balance"
 
     # 4. VOICE ACTION (Text): Record payment via natural language ("Muhammad Ali ne 500 rupay jamah karwaye")
     res_action = await client.post("/api/ai/intent", json={"text": "Muhammad Ali ne 500 rupay jamah karwaye"}, headers=owner_headers)
@@ -78,7 +78,7 @@ async def test_ai_intent_classification_and_ledger_mutation(client: AsyncClient,
     # 7. Daily Business Summary
     res_summary = await client.post("/api/ai/intent", json={"text": "aaj ki sale kitni hui"}, headers=owner_headers)
     assert res_summary.status_code == 200
-    assert res_summary.json()["intent"] == "daily_summary"
+    assert res_summary.json()["intent"] == "run_report"
 
     # 8. Store Expense Recording
     res_exp = await client.post("/api/ai/intent", json={"text": "Bijli ka bill 2000 rupay ada kiya"}, headers=owner_headers)
@@ -93,7 +93,7 @@ async def test_ai_intent_classification_and_ledger_mutation(client: AsyncClient,
     # 10. Voice Sale (Credit / Udhaar)
     res_sale = await client.post("/api/ai/intent", json={"text": "Muhammad Ali ko 2 kilo chawal udhaar becho"}, headers=owner_headers)
     assert res_sale.status_code == 200
-    assert res_sale.json()["intent"] == "record_sale"
+    assert res_sale.json()["intent"] == "create_order"
 
     # 11. Add New Customer
     res_new_cust = await client.post("/api/ai/intent", json={"text": "Naya customer Tariq Mahmood 03001234567 shamil karo"}, headers=owner_headers)

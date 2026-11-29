@@ -59,7 +59,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> with SingleTickerPr
       final attData = await client.get('/attendance?date=$_formattedDate');
 
       if (empData is List) {
-        _employees = empData.map((e) => Employee.fromJson(e)).toList();
+        _employees = empData.map((e) => Employee.fromJson(e)).where((e) => e.active).toList();
       }
 
       _attendanceMap.clear();

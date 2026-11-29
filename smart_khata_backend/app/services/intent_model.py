@@ -1,0 +1,93 @@
+"""Trained intent classifier for voice commands (SRS FR-05 / FR-14).
+
+The model is trained offline by ml/intent_dataset/train.py on the labelled
+command dataset and saved to app/ml_models/intent_model.joblib. At run time it
+returns the intent and a confidence score; commands below the 0.60 threshold
+are asked to be repeated. Entity extraction (product, amount, customer...) is
+done by the rule-based extractors in ai_service.py.
+
+The same normalise() is used for training and prediction.
+"""
+import json
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional, Tuple
+
+MODEL_DIR = Path(__file__).resolve().parents[1] / "ml_models"
+MODEL_PATH = MODEL_DIR / "intent_model.joblib"
+META_PATH = MODEL_DIR / "intent_model.json"
+CONFIDENCE_THRESHOLD = 0.60
+
+# Roman spellings of common Urdu-script words, appended to the text so that
+# Urdu-script commands share features with the much larger Roman Urdu data.
+_GLOSS = {
+    "اسٹاک": "stock", "سٹاک": "stock", "کتنا": "kitna", "کتنی": "kitna", "کتنے": "kitna",
+    "بچا": "bacha", "بچی": "bacha", "رہ": "reh", "موجود": "available", "پڑی": "para",
+    "بیچو": "becho", "فروخت": "sale", "دے": "de", "دو": "do", "ادھار": "udhaar",
+    "کھاتہ": "khata", "کھاتے": "khata", "کھاتا": "khata", "حساب": "hisaab", "بقایا": "baqaya",
+    "بقایہ": "baqaya", "باقی": "baqi", "دیے": "diye", "دیا": "diya", "بھیجے": "bheje",
+    "جمع": "jama", "وصول": "wasool", "روپے": "rupay", "خرچ": "kharch", "خرچہ": "kharcha",
+    "خرچے": "kharcha", "بل": "bill", "کرایہ": "kiraya", "بجلی": "bijli", "ادا": "ada",
+    "اضافہ": "izafa", "بڑھا": "barha", "ڈالو": "daalo", "شامل": "shamil", "مال": "maal",
+    "آیا": "aaya", "حاضر": "present", "غیر": "ghair", "حاضری": "hazri", "لگاؤ": "lagao",
+    "لگا": "laga", "چھٹی": "chutti", "سیل": "sale", "منافع": "munafa", "رپورٹ": "report",
+    "تنخواہ": "tankhwah", "پرنٹ": "print", "رسید": "raseed", "بھیجو": "bhejo", "بھیج": "bhej",
+    "پچھلا": "pichla", "آخری": "aakhri", "واٹس": "whatsapp", "میسج": "message", "یاد": "yaad",
+    "دہانی": "dahani", "فون": "phone", "کال": "call", "ملاؤ": "milao", "نمبر": "number",
+    "نوٹ": "note", "واپس": "wapas", "نیا": "naya", "نئی": "nayi", "کسٹمر": "customer",
+    "گاہک": "gahak", "پروڈکٹ": "product", "آئٹم": "item", "قیمت": "qeemat", "ریٹ": "rate",
+    "منگوانا": "mangwana", "منگواؤ": "mangwao", "کم": "kam", "ختم": "khatam", "سپلائر": "supplier",
+    "آج": "aaj", "مہینے": "mahine", "ہفتے": "hafte", "ہے": "hai", "ہیں": "hain", "کا": "ka",
+    "کی": "ki", "کے": "ke", "نے": "ne", "کو": "ko", "سے": "se", "میں": "mein", "کیا": "kya",
+    "بتاؤ": "batao", "دکھاؤ": "dikhao", "چیک": "check", "کرو": "karo", "بناؤ": "banao",
+    "لکھو": "likho", "پیسے": "paise", "کتنے": "kitne", "مجھے": "mujhe", "میری": "meri",
+    "ملازم": "mulazim", "دن": "din", "ہوئی": "hui", "ہوا": "hua", "لیا": "liya", "دینے": "dene",
+    "موسم": "mausam", "گانا": "gaana", "کون": "kaun", "کھولو": "kholo", "بنا": "bana",
+}
+_URDU_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_CHAR_FIX = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ۀ": "ہ", "ة": "ہ"})
+_PUNCT = re.compile(r"[\?\!\.,؟،۔:;\"'()]+")
+
+
+def normalise(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "").translate(_URDU_DIGITS).translate(_CHAR_FIX).lower()
+    t = _PUNCT.sub(" ", t)
+    t = re.sub(r"\d+", " 0 ", t)  # the exact number never decides the intent
+    t = re.sub(r"\s+", " ", t).strip()
+    glosses = [_GLOSS[w] for w in t.split() if w in _GLOSS]
+    return f"{t} | {' '.join(glosses)}" if glosses else t
+
+
+@lru_cache(maxsize=1)
+def _load():
+    import joblib
+    if not MODEL_PATH.exists():
+        raise RuntimeError(
+            f"Intent model not found at {MODEL_PATH}. Train it with: py -3.13 ml/intent_dataset/train.py"
+        )
+    model = joblib.load(MODEL_PATH)
+    meta = json.loads(META_PATH.read_text(encoding="utf-8")) if META_PATH.exists() else {}
+    return model, meta
+
+
+def predict_intent(text: str) -> Tuple[str, float]:
+    """Returns (intent, confidence) for a transcribed command."""
+    model, meta = _load()
+    proba = model.predict_proba([normalise(text)])[0]
+    temperature = float(meta.get("temperature", 1.0))
+    if temperature != 1.0:
+        import numpy as np
+        logits = np.log(np.clip(proba, 1e-12, 1.0)) / temperature
+        proba = np.exp(logits - logits.max())
+        proba = proba / proba.sum()
+    idx = int(proba.argmax())
+    return str(model.classes_[idx]), float(proba[idx])
+
+
+def model_info() -> Optional[dict]:
+    try:
+        return _load()[1]
+    except Exception:
+        return None

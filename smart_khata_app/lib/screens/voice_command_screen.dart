@@ -7,6 +7,7 @@ import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
+import '../core/receipt_helper.dart';
 import '../core/constants.dart';
 
 // ---------------------------------------------------------------------------
@@ -461,6 +462,28 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
   }
 
   // ── Direct Customer Phone Call ────────────────────────────────────────────
+  /// Opens (print/preview) or shares the receipt of the order the voice
+  /// command found (generate_bill, SRS Table 4.16).
+  Future<void> _openBill(String orderId, {required bool share}) async {
+    try {
+      final data = await ApiClient().get('/orders/$orderId');
+      if (data is! Map) return;
+      final order = Map<String, dynamic>.from(data);
+      if (!mounted) return;
+      if (share) {
+        await ReceiptHelper.shareReceipt(context, order);
+      } else {
+        await ReceiptHelper.printReceiptPdf(order);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('⚠️ ${e.toString().replaceFirst('Exception: ', '')}'),
+        backgroundColor: AppConstants.alertRed,
+      ));
+    }
+  }
+
   Future<void> _launchPhone(String url) async {
     try {
       final uri = Uri.parse(url);
@@ -969,6 +992,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
   Widget _buildResultCard() {
     final whatsappUrl = _responseResult?['whatsapp_url'] as String?;
     final phoneUrl = _responseResult?['phone_url'] as String?;
+    final ents = _responseResult?['entities'];
+    final billOrderId = (ents is Map ? ents['order_id'] : null)?.toString();
 
     return Container(
       width: double.infinity,
@@ -1039,6 +1064,39 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
+              ),
+            ],
+            // "Send the last bill" (generate_bill): open or share the invoice
+            if (billOrderId != null && billOrderId.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openBill(billOrderId, share: false),
+                      icon: const Icon(Icons.picture_as_pdf, color: Colors.white, size: 18),
+                      label: Text('بل کھولیں (Open)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppConstants.deepEmerald,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openBill(billOrderId, share: true),
+                      icon: const Icon(Icons.share, color: Colors.white, size: 18),
+                      label: Text('بھیجیں (Share)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF25D366),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
             // Entities

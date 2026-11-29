@@ -191,7 +191,7 @@ async def test_employee_attendance_only_self_today_present(client: AsyncClient, 
 async def test_voice_sale_needs_confirmation_and_repeats_create_new_orders(client: AsyncClient, owner_headers):
     await _product(client, owner_headers, name="Basmati Rice", stock=50, price=300)
     preview = (await client.post("/api/ai/intent", json={"text": "2 kilo chawal becho"}, headers=owner_headers)).json()
-    assert preview["intent"] == "record_sale" and preview["needs_confirmation"] and preview["action_token"]
+    assert preview["intent"] == "create_order" and preview["needs_confirmation"] and preview["action_token"]
     assert (await client.get("/api/orders", headers=owner_headers)).json() == []
 
     for _ in range(2):
@@ -233,4 +233,4 @@ async def test_voice_employee_limited_to_permitted_intents(client: AsyncClient, 
     ok = (await client.post("/api/ai/intent", json={"text": "chawal ka stock check karo"}, headers=employee_headers)).json()
     assert ok["intent"] == "check_stock" and not ok["refused"]
     sale = (await client.post("/api/ai/intent", json={"text": "2 kilo chawal becho"}, headers=employee_headers)).json()
-    assert sale["intent"] == "record_sale" and sale["action_token"]
+    assert sale["intent"] == "create_order" and sale["action_token"]

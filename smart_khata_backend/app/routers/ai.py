@@ -4,12 +4,26 @@ import tempfile
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse, VoiceConfirmRequest, utc_now_iso
-from app.auth.dependencies import require_employee_or_owner
+from app.auth.dependencies import require_employee_or_owner, require_owner
 from app.auth.security import create_access_token, decode_access_token
 from app.database import get_database, run_transaction
 from app.services.ai_service import classify_and_execute_intent, transcribe_audio_file
 
 router = APIRouter(prefix="/api/ai", tags=["AI Voice Command Interface"])
+
+
+async def _log_if_unsure(text: str, result: dict, user: dict) -> None:
+    """Keeps commands the model was unsure about, for review and retraining
+    (added to ml/intent_dataset/field_phrases.jsonl with the right intent)."""
+    conf = result.get("confidence")
+    if result.get("intent") == "unknown" or (conf is not None and conf < 0.75):
+        try:
+            await get_database()["voice_feedback"].insert_one({
+                "text": text, "predicted": result.get("intent"), "confidence": conf,
+                "role": user.get("role"), "reviewed": False, "created_at": utc_now_iso(),
+            })
+        except Exception:
+            pass  # logging must never break a voice command
 
 CONFIRM_WINDOW_SECONDS = 60
 
@@ -42,6 +56,7 @@ async def process_text_intent(
     current_user: dict = Depends(require_employee_or_owner)
 ):
     result = await classify_and_execute_intent(payload.text, payload.context, user=current_user, execute=False)
+    await _log_if_unsure(payload.text, result, current_user)
     return VoiceIntentResponse(**_with_action_token(result, payload.text, payload.context, current_user))
 
 
@@ -62,6 +77,7 @@ async def process_speech_intent(
             os.remove(temp_path)
 
     result = await classify_and_execute_intent(transcribed_text, user=current_user, execute=False)
+    await _log_if_unsure(transcribed_text, result, current_user)
     return VoiceIntentResponse(**_with_action_token(result, transcribed_text, None, current_user))
 
 
@@ -100,3 +116,12 @@ async def confirm_voice_action(
     result = await run_transaction(_execute)
     result["needs_confirmation"] = False
     return VoiceIntentResponse(**result)
+
+
+@router.get("/feedback")
+async def list_unsure_commands(current_user: dict = Depends(require_owner)):
+    """Commands the model was unsure about, newest first (owner only)."""
+    docs = await get_database()["voice_feedback"].find({}).sort("created_at", -1).to_list(500)
+    for d in docs:
+        d["id"] = str(d.pop("_id"))
+    return docs

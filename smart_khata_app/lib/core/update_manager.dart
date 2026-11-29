@@ -1,4 +1,10 @@
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api_client.dart';
@@ -17,6 +23,7 @@ class AppUpdateManager {
       final releaseNotesUr = data['release_notes_ur'] as String? ?? 'نیا ورژن دستیاب ہے!';
       final releaseNotesEn = data['release_notes_en'] as String? ?? 'New update available.';
       final sizeMb = (data['file_size_mb'] ?? 50.4).toString();
+      final sha256Hex = (data['sha256'] as String?)?.toLowerCase();
 
       if (serverVersionCode > AppConstants.appVersionCode) {
         if (!context.mounted) return;
@@ -27,6 +34,7 @@ class AppUpdateManager {
           releaseNotesUr: releaseNotesUr,
           releaseNotesEn: releaseNotesEn,
           sizeMb: sizeMb,
+          sha256Hex: sha256Hex,
         );
       } else if (showNoUpdateMessage) {
         if (!context.mounted) return;
@@ -59,6 +67,7 @@ class AppUpdateManager {
     required String releaseNotesUr,
     required String releaseNotesEn,
     required String sizeMb,
+    String? sha256Hex,
   }) {
     showDialog(
       context: context,
@@ -170,17 +179,6 @@ class AppUpdateManager {
           ElevatedButton.icon(
             onPressed: () async {
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'ڈاؤن لوڈ شروع ہو رہا ہے... نوٹیفکیشن مکمل ہونے پر انسٹال کریں۔',
-                    style: GoogleFonts.inter(fontWeight: FontWeight.bold),
-                  ),
-                  backgroundColor: AppConstants.deepEmerald,
-                  duration: const Duration(seconds: 4),
-                ),
-              );
-
               String base = AppConstants.baseUrl;
               if (base.endsWith('/api')) {
                 base = base.substring(0, base.length - 4);
@@ -188,12 +186,7 @@ class AppUpdateManager {
                 base = base.substring(0, base.length - 5);
               }
               final fullUrl = downloadUrl.startsWith('http') ? downloadUrl : '$base$downloadUrl';
-              final uri = Uri.parse(fullUrl);
-              try {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              } catch (_) {
-                await launchUrl(uri);
-              }
+              await _downloadVerifyAndInstall(context, fullUrl, sha256Hex);
             },
             icon: const Icon(Icons.download_for_offline_rounded, color: Colors.white, size: 18),
             label: Text(
@@ -209,5 +202,52 @@ class AppUpdateManager {
         ],
       ),
     );
+  }
+
+  static const _installer = MethodChannel('com.smartkhata.app/installer');
+
+  static void _say(BuildContext context, String msg, {bool error = false}) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+      backgroundColor: error ? AppConstants.alertRed : AppConstants.deepEmerald,
+      duration: const Duration(seconds: 5),
+    ));
+  }
+
+  /// SRS FR-16: download the APK, verify its SHA-256 checksum against the value
+  /// published by the server, and only then open the Android installer, which
+  /// asks the user to confirm. A file that does not match is deleted.
+  static Future<void> _downloadVerifyAndInstall(BuildContext context, String url, String? expectedSha256) async {
+    if (kIsWeb || !Platform.isAndroid) {
+      // Other platforms: open the download in the browser.
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return;
+    }
+    _say(context, 'اپ ڈیٹ ڈاؤن لوڈ ہو رہی ہے... (Downloading update)');
+    File? file;
+    try {
+      final res = await http.get(Uri.parse(url)).timeout(const Duration(minutes: 10));
+      if (res.statusCode != 200) {
+        throw Exception('Download failed (HTTP ${res.statusCode})');
+      }
+      final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
+      await dir.create(recursive: true);
+      file = File('${dir.path}/smart_khata_update.apk');
+      await file.writeAsBytes(res.bodyBytes, flush: true);
+
+      final actual = sha256.convert(res.bodyBytes).toString();
+      if (expectedSha256 == null || expectedSha256.isEmpty) {
+        await file.delete();
+        throw Exception('The server did not provide a checksum, so the update was not installed.');
+      }
+      if (actual != expectedSha256) {
+        await file.delete();
+        throw Exception('Checksum mismatch: the download is damaged or was changed. Nothing was installed.');
+      }
+      await _installer.invokeMethod('installApk', {'path': file.path});
+    } catch (e) {
+      if (context.mounted) _say(context, '⚠️ ${e.toString().replaceFirst('Exception: ', '')}', error: true);
+    }
   }
 }

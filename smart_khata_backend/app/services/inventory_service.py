@@ -8,6 +8,7 @@ async def create_product(data: ProductCreate) -> Dict[str, Any]:
     now = utc_now_iso()
     doc = data.model_dump()
     doc["_id"] = str(uuid.uuid4())
+    doc["created_at"] = now  # used by the forecast's "younger than 7 days" rule
     doc["updated_at"] = now
     await db["products"].insert_one(doc)
     doc["id"] = doc["_id"]
@@ -16,6 +17,7 @@ async def create_product(data: ProductCreate) -> Dict[str, Any]:
 def _format_product(p: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": str(p.get("_id", p.get("id", ""))),
+        "created_at": p.get("created_at"),
         "name": str(p.get("name", "Product")),
         "urdu_name": str(p.get("urdu_name", "") or ""),
         "category": str(p.get("category", "General") or "General"),

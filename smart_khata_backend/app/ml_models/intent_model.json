@@ -1,0 +1,41 @@
+{
+  "model": "TF-IDF character 2-6 grams + Logistic Regression (C=30)",
+  "trained_at": "2026-11-29T06:42:37+00:00",
+  "intents": [
+    "add_customer",
+    "add_expense",
+    "add_product",
+    "add_stock",
+    "calculate_change",
+    "call_customer",
+    "check_balance",
+    "check_price",
+    "check_stock",
+    "create_order",
+    "generate_bill",
+    "mark_attendance",
+    "pay_salary",
+    "record_payment",
+    "restock_list",
+    "run_report",
+    "supplier_payment",
+    "unknown",
+    "whatsapp_reminder"
+  ],
+  "temperature": 0.6,
+  "threshold": 0.6,
+  "train_examples": 3369,
+  "test_examples": 843,
+  "test_accuracy": 0.8695,
+  "test_macro_f1": 0.869,
+  "test_accuracy_by_language": {
+    "ur": 0.8902,
+    "mix": 0.9756,
+    "rur": 0.8207,
+    "pa": 0.7846,
+    "en": 0.8375
+  },
+  "share_above_threshold": 0.8778,
+  "accuracy_above_threshold": 0.9311,
+  "mistakes_caught_by_threshold": 0.5364
+}

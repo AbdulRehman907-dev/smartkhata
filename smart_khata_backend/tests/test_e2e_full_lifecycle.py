@@ -119,7 +119,7 @@ async def test_full_application_lifecycle():
             # Query 1: Customer Balance in Urdu
             ai_bal = await ac.post("/api/ai/intent", json={"text": f"{test_cust['name']} ka balance kitna hai"}, headers=owner_headers)
             assert ai_bal.status_code == 200
-            assert ai_bal.json()["intent"] == "customer_balance"
+            assert ai_bal.json()["intent"] == "check_balance"
             print(f"✅ 10. AI Voice NLP (Balance): '{ai_bal.json()['reply']}'")
 
             # Query 2: WhatsApp Reminder generation
@@ -139,7 +139,7 @@ async def test_full_application_lifecycle():
             # Query 4: Multi-item sale via Urdu
             ai_sale = await ac.post("/api/ai/intent", json={"text": "Muhammad Ali ko 2 kilo chawal aur 1 kilo cheeni udhaar becho"}, headers=owner_headers)
             assert ai_sale.status_code == 200
-            assert ai_sale.json()["intent"] == "record_sale"
+            assert ai_sale.json()["intent"] == "create_order"
             print(f"✅ 13. AI Voice NLP (Compound Multi-Item Sale): '{ai_sale.json()['reply']}'")
 
             # ------------------------------------------------------------------
