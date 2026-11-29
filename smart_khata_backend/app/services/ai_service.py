@@ -158,6 +158,50 @@ def _spoken_numbers(text: str) -> List[float]:
     return values
 
 
+_FILLER_WORDS = {
+    # commands and verbs
+    "add", "karo", "kardo", "kar", "do", "de", "dein", "dena", "shamil", "banao", "bana", "likho", "daalo", "dalo",
+    "naya", "nayi", "new", "customer", "khata", "product", "item", "supplier", "dealer", "wholesaler",
+    "ko", "ne", "ka", "ki", "ke", "se", "mein", "main", "par", "pe", "aur", "hai", "wala", "wali",
+    "qeemat", "keemat", "price", "rate", "rupay", "rupees", "rupaye", "rs", "paise", "paisay",
+    "number", "phone", "fone", "mobile", "diye", "diya", "dena", "ada", "bheje", "payment", "kilo", "kg", "litre",
+    "نیا", "نئی", "کسٹمر", "گاہک", "کھاتہ", "پروڈکٹ", "آئٹم", "سپلائر", "ڈیلر", "شامل", "کرو", "کریں", "دو", "دے",
+    "کو", "نے", "کا", "کی", "کے", "سے", "میں", "پر", "اور", "ہے", "قیمت", "روپے", "روپیہ", "پیسے", "نمبر", "فون",
+    "دیے", "دیا", "ادا", "کلو", "لیٹر", "والا", "والی",
+}
+
+
+def _name_from_command(text: str) -> str:
+    """The name in a command such as 'naya customer Bilal Ahmed add karo 0312...' -> 'Bilal Ahmed'."""
+    t = re.sub(r"\b03\d{2}[-\s]?\d{7}\b", " ", text)
+    words = re.findall(r"[\w\u0600-\u06FF]+", t)
+    keep = []
+    for w in words:
+        lw = w.lower()
+        if lw in _FILLER_WORDS or lw in _URDU_NUM_WORDS or lw in _MULTIPLIERS or re.fullmatch(r"[\d.]+", lw):
+            continue
+        keep.append(w)
+    return " ".join(keep).strip()
+
+
+def _best_name_match(text: str, records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Record whose name best matches the words in the text (whole name first, then shared words)."""
+    tl = text.lower()
+    best, best_score = None, 0
+    for r in records:
+        name = (r.get("name") or "").lower()
+        if not name:
+            continue
+        if name in tl:
+            score = 100 + len(name)
+        else:
+            toks = [w for w in re.findall(r"[\w\u0600-\u06FF]+", name) if len(w) >= 3]
+            score = sum(1 for w in toks if re.search(rf"(?<![\w\u0600-\u06FF]){re.escape(w)}", tl))
+        if score > best_score:
+            best, best_score = r, score
+    return best
+
+
 def _extract_amount(text: str) -> float:
     """Money amount in a command (digits or spoken Urdu numbers). 0 when none is spoken."""
     t = text.lower()
@@ -199,17 +243,18 @@ def _extract_quantity_from_segment(segment: str) -> float:
         except ValueError:
             pass
 
-    # 2. Check general Urdu number words (<= 100)
-    for word, val in _URDU_NUM_WORDS.items():
-        if val <= 100:
-            if re.search(rf"(?:\b|\s|^){re.escape(word)}(?:\b|\s|$)", s):
-                if not re.search(rf"{re.escape(word)}\s*(?:rupay|rupees|rs|روپے|روپیہ)", s):
-                    return val
-
-    # 3. Fallback to digits that are NOT money amounts
+    # 2. Digits that are NOT money amounts
     non_money_nums = re.findall(r"(\d+(?:\.\d+)?)(?!\s*(?:rupay|rupees|rs|روپے|روپیہ|روپیے|کی|کا|دیے|دیا))", s)
     if non_money_nums:
         return float(non_money_nums[0])
+
+    # 3. Urdu number words (<= 100). Words that are also verbs ("de do", "so") only count
+    #    next to a unit, which step 1 already handled.
+    for word, val in _URDU_NUM_WORDS.items():
+        if val <= 100 and word not in _AMBIGUOUS:
+            if re.search(rf"(?:\b|\s|^){re.escape(word)}(?:\b|\s|$)", s):
+                if not re.search(rf"{re.escape(word)}\s*(?:rupay|rupees|rs|روپے|روپیہ)", s):
+                    return val
 
     nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", s)]
     return nums[0] if nums else 1.0
@@ -529,26 +574,31 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     elif predicted == "supplier_payment":
         intent = "supplier_payment"
-        clean_sup = re.sub(r"(?i)(supplier|dealer|wholesaler|maal wale|diye|paid|ada|bheje|rupay|rupees|rs|سپلائر|ڈیلر|کو|پیسے|دیے|ادا|\d+)", "", raw_text).strip()
-        supplier_name = clean_sup if len(clean_sup) >= 2 else "Wholesale Supplier"
-
-        entities = {"supplier": supplier_name, "amount": amount, "payment_method": payment_method}
-        needs_confirmation = amount > 0
-        confirm_message = f"سپلائر '{supplier_name}' کو Rs. {amount:.0f} ادائیگی درج کریں؟"
-        if not execute:
-            reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+        from app.services.inventory_service import get_suppliers, pay_supplier
+        from app.models.schemas import SupplierPaymentCreate
+        supplier = _best_name_match(raw_text, await get_suppliers())
+        supplier_name = supplier["name"] if supplier else _name_from_command(raw_text)
+        owed = float((supplier or {}).get("balance_owed") or 0)
+        entities = {"supplier": supplier_name, "supplier_id": (supplier or {}).get("id"),
+                    "amount": amount, "payment_method": payment_method}
+        if not supplier:
+            reply = (f"⚠️ سپلائر '{supplier_name}' نہیں ملا۔ پہلے Suppliers میں شامل کریں یا نام دوبارہ بولیں۔"
+                     if supplier_name else "⚠️ کس سپلائر کو ادائیگی کرنی ہے؟ (Which supplier?)")
+        elif amount <= 0:
+            follow_up_prompt = "ASK_AMOUNT"
+            reply = f"{supplier_name} کو کتنے پیسے دینے ہیں؟ (بقایا: Rs. {owed:.0f})"
+        elif amount > owed:
+            reply = f"⚠️ {supplier_name} کا بقایا صرف Rs. {owed:.0f} ہے، Rs. {amount:.0f} ادا نہیں ہو سکتے۔"
         else:
-            try:
-                from app.services.cashbook_service import create_expense
-                await create_expense(ExpenseCreate(
-                    category="purchases",
-                    amount=amount,
-                    payment_method=payment_method,
-                    note=f"Payment to supplier {supplier_name} via Voice AI"
-                ))
-                reply = f"✅ سپلائر '{supplier_name}' کو Rs. {amount:.0f} کی ادائیگی درج ہو گئی۔"
-            except Exception as ex:
-                reply = f"⚠️ سپلائر ادائیگی ریکارڈ نہیں ہو سکی: {str(ex)}"
+            needs_confirmation = True
+            confirm_message = f"سپلائر '{supplier_name}' کو Rs. {amount:.0f} ({payment_method.upper()}) ادا کریں؟ (بقایا: Rs. {owed:.0f})"
+            if not execute:
+                reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
+            else:
+                res = await pay_supplier(supplier["id"], SupplierPaymentCreate(
+                    amount=amount, wallet=payment_method, note="Voice AI",
+                    client_id=f"voice_{action_id}" if action_id else None))
+                reply = f"✅ سپلائر '{supplier_name}' کو Rs. {amount:.0f} ادا ہو گئے۔ نیا بقایا: Rs. {float(res.get('new_balance_owed') or 0):.0f}"
 
     # ──────────────────────────────────────────────────────────────────────
     # 5. ADD_EXPENSE (Utility Bills, Rent, Tea, Petrol, Store Maintenance)
@@ -664,20 +714,17 @@ async def classify_and_execute_intent(
         from app.models.schemas import CustomerCreate
 
         phone_match = re.search(r"\b(03\d{9}|03\d{2}[-\s]?\d{7})\b", raw_text)
-        phone = phone_match.group(0).replace(" ", "").replace("-", "") if phone_match else "03001234567"
+        phone = phone_match.group(0).replace(" ", "").replace("-", "") if phone_match else ""
+        clean_name = _name_from_command(raw_text)
 
-        clean_name = re.sub(
-            r"(?i)(naya customer|new customer|naya khata|customer banao|customer shamil|نیا کسٹمر|نیا گاہک|نیا کھاتہ|کسٹمر شامل کرو|کھاتہ کھولو|فون|phone|نمبر|number|\b03\d{9}\b|\d+)",
-            "",
-            raw_text
-        ).strip()
-        if not clean_name or len(clean_name) < 2:
-            clean_name = "New Customer"
-
-        needs_confirmation = True
         entities = {"name": clean_name, "phone": phone}
-        confirm_message = f"نیا کسٹمر '{clean_name}' (فون: {phone}) شامل کریں؟"
-        if not execute:
+        needs_confirmation = len(clean_name) >= 2
+        phone_label = phone or "نمبر نہیں"
+        confirm_message = f"نیا کسٹمر '{clean_name}' (فون: {phone_label}) شامل کریں؟"
+        if not needs_confirmation:
+            follow_up_prompt = "ASK_NAME"
+            reply = "نئے کسٹمر کا نام کیا ہے؟ (What is the customer's name?)"
+        elif not execute:
             reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
         else:
             try:
@@ -689,7 +736,7 @@ async def classify_and_execute_intent(
                     opening_balance=0.0
                 ))
                 entities = {"customer_id": new_cust["id"], "name": clean_name, "phone": phone}
-                reply = f"✅ نیا کسٹمر '{clean_name}' (فون: {phone}) کامیابی سے شامل ہو گیا۔"
+                reply = f"✅ نیا کسٹمر '{clean_name}' (فون: {phone_label}) کامیابی سے شامل ہو گیا۔"
             except Exception as ex:
                 reply = f"⚠️ کسٹمر شامل نہیں ہو سکا: {str(ex)}"
 
@@ -701,9 +748,7 @@ async def classify_and_execute_intent(
         from app.services.inventory_service import create_product
         from app.models.schemas import ProductCreate
 
-        name_clean = re.sub(r"(?i)(naya item|new product|naya product|add product|shamil karo|rupay|rupees|rs|kilo|kg|litre|add|karo|نئی آئٹم|نیا پروڈکٹ|شامل کرو|\d+)", "", raw_text).strip()
-        if not name_clean:
-            name_clean = "New Kiryana Item"
+        name_clean = _name_from_command(raw_text) or "New Kiryana Item"
 
         price = amount if amount >= 10 else 100.0
         unit = "litre" if "litre" in text_lower or "لیٹر" in text_lower else "kg"
@@ -722,7 +767,7 @@ async def classify_and_execute_intent(
                     unit=unit,
                     buying_price=price * 0.85,
                     selling_price=price,
-                    current_stock=20.0,
+                    current_stock=0.0,  # stock is added when the delivery arrives
                     low_stock_threshold=5.0
                 ))
                 reply = f"✅ نیا پروڈکٹ '{name_clean}' (قیمت: Rs. {price:.0f}/{unit}) شامل کر دیا گیا۔"
@@ -862,11 +907,16 @@ async def classify_and_execute_intent(
     # ──────────────────────────────────────────────────────────────────────
     elif predicted == "pay_salary":
         intent = "pay_salary"
-        target = matched_employee["name"] if matched_employee else "Employee"
+        target = matched_employee["name"] if matched_employee else ""
         entities = {"person": target, "amount": amount, "payment_method": payment_method}
-        needs_confirmation = amount > 0
+        needs_confirmation = bool(matched_employee) and amount > 0
         confirm_message = f"{target} کو Rs. {amount:.0f} تنخواہ ({payment_method.upper()}) ادا کریں؟"
-        if not execute:
+        if not matched_employee:
+            reply = "⚠️ کس ملازم کو تنخواہ دینی ہے؟ (Which employee?)"
+        elif amount <= 0:
+            follow_up_prompt = "ASK_AMOUNT"
+            reply = f"{target} کو کتنی تنخواہ دینی ہے؟ (How much salary for {target}?)"
+        elif not execute:
             reply = f"{confirm_message} (تصدیق کے لیے ہاں دبائیں)"
         else:
             try:

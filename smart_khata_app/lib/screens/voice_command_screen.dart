@@ -67,6 +67,9 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
   /// Pending result waiting for user confirmation (for payment/sale intents)
   Map<String, dynamic>? _pendingConfirmation;
+  // When the server asks for a missing detail (ASK_AMOUNT / ASK_NAME), the next
+  // answer is added to the original command, e.g. 'Ali ne paise diye' + 'teen sau'.
+  String? _followUpBase;
   bool _awaitingConfirmation = false;
 
   /// Conversational Multi-Turn Context (persisted between turns)
@@ -340,11 +343,14 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       _promptController.text = text;
     });
 
+    final sendText = _followUpBase != null ? '${_followUpBase!} $text' : text;
+    _followUpBase = null;
+
     Map<String, dynamic> res;
     try {
       final client = ApiClient();
       res = await client.post('/ai/intent', {
-        'text': text,
+        'text': sendText,
         'context': _conversationContext,
       });
     } catch (e) {
@@ -361,6 +367,11 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     }
 
     if (!mounted) return;
+
+    final followUp = res['follow_up_prompt'];
+    if (followUp == 'ASK_AMOUNT' || followUp == 'ASK_NAME') {
+      _followUpBase = sendText;
+    }
 
     // Handle intents that need confirmation before executing
     // The server only returns an action token for commands that change data;

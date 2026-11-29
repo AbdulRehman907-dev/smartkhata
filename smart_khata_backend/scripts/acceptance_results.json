@@ -1,7 +1,7 @@
 {
-  "base": "http://127.0.0.1:8000",
-  "run": "2b7649",
-  "at": "2026-11-29T13:10:55+00:00",
+  "base": "http://127.0.0.1:8001",
+  "run": "aea64f",
+  "at": "2026-11-29T15:32:47+00:00",
   "passed": 97,
   "failed": 0,
   "results": [
@@ -10,7 +10,7 @@
       "requirement": "FR-01",
       "check": "Register creates shop + owner; token carries role and shop",
       "passed": true,
-      "detail": "{'sub': 'a6c4c5be-30f2-42b7-9001-f79fdca12d29', 'username': 'owner_2b7649', 'role': 'owner', 'shop_id': '8384563c-bc65-4e5b-80aa-ae19b97a552f', 'typ': 'access', 'exp': 1796044232}"
+      "detail": "{'sub': '12e9cb0d-e933-4690-859c-322ce4efeaa3', 'username': 'owner_aea64f', 'role': 'owner', 'shop_id': '8d7c3bcf-e2d9-43e6-91e9-dc31c1fed3dc', 'typ': 'access', 'exp': 1796052738}"
     },
     {
       "tc": "TC-01",
@@ -66,7 +66,7 @@
       "requirement": "FR-02",
       "check": "Purchase: stock +50, buying price 100, supplier balance +2000",
       "passed": true,
-      "detail": "(200, {'name': 'Farooq Traders', 'phone': '0300', 'address': '', 'notes': '', 'id': 'd76eda83-74f9-4e38-b92d-1dfe00bd23ea', 'total_purchased': 5000.0, 'total_paid': 3000.0, 'balance_owed': 2000.0, 'updated_at': '2026-11-29T13:10:33.809039+00:00'})"
+      "detail": "(200, {'name': 'Farooq Traders', 'phone': '0300', 'address': '', 'notes': '', 'id': 'ab3fdd2d-081f-4131-87a4-f7f7da083144', 'total_purchased': 5000.0, 'total_paid': 3000.0, 'balance_owed': 2000.0, 'updated_at': '2026-11-29T15:32:20.009162+00:00'})"
     },
     {
       "tc": "TC-03",
@@ -94,7 +94,7 @@
       "requirement": "FR-02",
       "check": "Supplier payment reduces balance (2000 -> 500) and records history",
       "passed": true,
-      "detail": "{\"_id\":\"5f2946a0-f8eb-4e88-a139-509f94e46a22\",\"client_id\":null,\"supplier_id\":\"d76eda83-74f9-4e38-b92d-1dfe00bd23ea\",\"supplier_name\":\"Farooq Traders\",\"amount\":1500.0,\"wallet\":\"bank\",\"note\":\"\",\"date\":\"2026-11-29T13:10:33.822732+00:00\",\"id\":\"5f2946a0-f8eb-4e88-a139-509f94e46a22\",\"new_balance_owed\":500."
+      "detail": "{\"_id\":\"f6512c03-4902-4de4-a43d-5442d23a6862\",\"client_id\":null,\"supplier_id\":\"ab3fdd2d-081f-4131-87a4-f7f7da083144\",\"supplier_name\":\"Farooq Traders\",\"amount\":1500.0,\"wallet\":\"bank\",\"note\":\"\",\"date\":\"2026-11-29T15:32:20.024547+00:00\",\"id\":\"f6512c03-4902-4de4-a43d-5442d23a6862\",\"new_balance_owed\":500."
     },
     {
       "tc": "FR-02",
@@ -150,7 +150,7 @@
       "requirement": "FR-03",
       "check": "Employee credit sale: stock -2, khata +300, no cash income",
       "passed": true,
-      "detail": "{\"id\":\"810d99ca-0c34-43ca-b464-d344cb56e012\",\"line_items\":[{\"product_id\":\"fe46d7ff-baa4-427f-8fc2-86f4a79bb7ea\",\"product_name\":\"Sugar\",\"category\":\"Grocery\",\"buying_price\":130.0,\"unit_price\":150.0,\"qua"
+      "detail": "{\"id\":\"b97654c4-78d3-4ad8-b3aa-660f29bf7f0f\",\"line_items\":[{\"product_id\":\"361108c1-c032-49cc-b72c-99d96248b644\",\"product_name\":\"Sugar\",\"category\":\"Grocery\",\"buying_price\":130.0,\"unit_price\":150.0,\"qua"
     },
     {
       "tc": "TC-05",
@@ -241,7 +241,7 @@
       "requirement": "FR-03/FR-04",
       "check": "Return: value 270 (after 10% discount) -> 140 off khata, 130 refunded, stock +2",
       "passed": true,
-      "detail": "{'_id': '8122c713-d780-42df-a9c2-25f2d68dd75e', 'client_id': 'rt-2b7649', 'order_id': '9a14c51f-65de-4eb1-9893-ecb0c45a77f4', 'invoice_no': 4, 'customer_id': 'a4236874-8595-4c16-a5b4-3ec8985b769c', 'lines': [{'product_id': 'fe46d7ff-baa4-427f-8fc2-86f4a79bb7ea', 'product_name': 'Sugar', 'quantity': "
+      "detail": "{'_id': 'dfc9dab9-6174-4559-961d-f10646851af1', 'client_id': 'rt-aea64f', 'order_id': '466a8912-9e9d-43d8-8ab9-e93edc37f3c6', 'invoice_no': 4, 'customer_id': '94298d32-a668-40b8-aebc-9b519bf27621', 'lines': [{'product_id': '361108c1-c032-49cc-b72c-99d96248b644', 'product_name': 'Sugar', 'quantity': "
     },
     {
       "tc": "TC-07",
@@ -402,7 +402,7 @@
       "requirement": "FR-06",
       "check": "Leave beyond quota is unpaid (quota 2: 2 paid, 1 unpaid)",
       "passed": true,
-      "detail": "{'id': '418566fa-1471-47ac-ac35-984dcc429a13', 'employee_id': '830629e3-ce00-46ff-8839-78e8fb0cb439', 'employee_name': 'Bilal Cashier', 'leave_type': 'casual', 'start_date': '2026-06-01', 'end_date': '2026-06-03', 'days_requested': 3, 'paid_days': 2, 'unpaid_days': 1, 'status': 'approved', 'reason':"
+      "detail": "{'id': 'c25d4557-41bf-4620-ab02-6a02c575c1e8', 'employee_id': 'b50d4fc4-d5f8-4eaf-bf99-ab2061c62486', 'employee_name': 'Bilal Cashier', 'leave_type': 'casual', 'start_date': '2026-06-01', 'end_date': '2026-06-03', 'days_requested': 3, 'paid_days': 2, 'unpaid_days': 1, 'status': 'approved', 'reason':"
     },
     {
       "tc": "TC-13",
@@ -430,7 +430,7 @@
       "requirement": "FR-07",
       "check": "Finalize succeeds once every day is marked",
       "passed": true,
-      "detail": "{\"id\":\"0574d7a4-92ae-484f-8d74-8e57d469b6cf\",\"month\":\"2026-09\",\"lines\":[{\"employee_id\":\"830629e3-ce00-46ff-8839-78e8fb0c"
+      "detail": "{\"id\":\"f321de24-3a4e-43d8-adf4-90a876b00c8b\",\"month\":\"2026-09\",\"lines\":[{\"employee_id\":\"b50d4fc4-d5f8-4eaf-bf99-ab2061c6"
     },
     {
       "tc": "TC-13",
@@ -472,7 +472,7 @@
       "requirement": "FR-08",
       "check": "Transfer: linked pair, total unchanged",
       "passed": true,
-      "detail": "{\"_id\":\"1db57d6a-a2ea-4af9-ae4d-cdb71157cde3\",\"transfer_id\":\"8d79b2ad-749d-4626-845c-27f3cdc6c0bf\",\"from_wallet\":\"jazzcash\",\"to_wallet\":\"bank\",\"amount"
+      "detail": "{\"_id\":\"8ea47d6a-cda5-4b92-82ea-661657c835eb\",\"transfer_id\":\"5d49c3ef-a545-4656-8d23-2bf3004d2fec\",\"from_wallet\":\"jazzcash\",\"to_wallet\":\"bank\",\"amount"
     },
     {
       "tc": "TC-14",
@@ -584,7 +584,7 @@
       "requirement": "FR-12/5.3",
       "check": "Export -> import into same shop restores 100% of records",
       "passed": true,
-      "detail": "{\"status\":\"success\",\"restored_at\":\"2026-11-29T13:10:34.844961+00:00\",\"counts\":{\"products\":2,\"suppliers\":1,\"customers\":2,\"orders\":7,\"employees\":3,\"attendance\":94,\"expenses\":4,\"customer_payments\":4,\"ret"
+      "detail": "{\"status\":\"success\",\"restored_at\":\"2026-11-29T15:32:21.008416+00:00\",\"counts\":{\"products\":2,\"suppliers\":1,\"customers\":2,\"orders\":7,\"employees\":3,\"attendance\":94,\"expenses\":4,\"customer_payments\":4,\"ret"
     },
     {
       "tc": "TC-18",
@@ -666,23 +666,23 @@
     {
       "tc": "TC-22",
       "requirement": "5.1",
-      "check": "API p95 with 20 concurrent users, 1,000 products: 148 ms (target <= 500 ms)",
+      "check": "API p95 with 20 concurrent users, 1,000 products: 166 ms (target <= 500 ms)",
       "passed": true,
-      "detail": "148 ms"
+      "detail": "166 ms"
     },
     {
       "tc": "TC-22",
       "requirement": "5.1",
-      "check": "500 queued records synced in 11.1 s (target <= 60 s)",
+      "check": "500 queued records synced in 14.2 s (target <= 60 s)",
       "passed": true,
-      "detail": "11.1 s"
+      "detail": "14.2 s"
     },
     {
       "tc": "TC-22",
       "requirement": "5.1",
-      "check": "Voice classification + reply (server side) p90: 54 ms of the 5 s budget",
+      "check": "Voice classification + reply (server side) p90: 92 ms of the 5 s budget",
       "passed": true,
-      "detail": "54 ms"
+      "detail": "92 ms"
     },
     {
       "tc": "TC-23",

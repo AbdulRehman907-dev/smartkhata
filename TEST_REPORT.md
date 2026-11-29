@@ -6,7 +6,7 @@ Date: 29 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps` · Tested against S
 
 | Test layer | Result |
 |---|---|
-| Unit and integration tests (`pytest`, backend) | **62 passed, 0 failed** |
+| Unit and integration tests (`pytest`, backend) | **74 passed, 0 failed** |
 | Code coverage of `app/services` | **84%** (CI fails the build below 70%) |
 | Acceptance test against the running backend (`scripts/acceptance_test.py`) | **97 passed, 0 failed, 1 manual** |
 | Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). |
@@ -78,6 +78,16 @@ Employee (`staff`):
 5. **Staff login:** the seeded staff account showed "No login" on the Employees screen. Logins are now also found by employee id.
 6. **Dashboard cash card:** it said "In register" but shows cash sales for the period. It is now labelled "Cash sales". The real wallet balances are in the Cash Book.
 7. **Inventory filter chips:** while a filter was on, the "All (N)" count showed only the filtered number. The chips now count from the full list.
+8. **Voice details (found by sending one sentence per voice command):**
+   - New customer and product names kept the command words ("Bilal Ahmed add karo").
+   - "10 barha do" added 2 to stock instead of 10.
+   - A new product got 20 units of stock it never had.
+   - A customer with no spoken phone number got a made-up one.
+   - Salary could be offered as Rs. 0.
+   - A supplier payment went to an invented supplier and skipped the supplier's balance.
+
+   Now: names are cleaned. Payments match an existing supplier, can't be more than is owed, and lower the supplier balance. A missing amount or name is asked for, and the app joins your answer to the original command.
+9. **Change password:** users couldn't change their own password. It is now in the menu for owner and employee. The menu also scrolls now, so the owner's last items are never cut off.
 
 ## Not covered
 
