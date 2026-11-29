@@ -89,6 +89,12 @@ class SupplierResponse(SupplierCreate):
     balance_owed: float = 0.0
     updated_at: Optional[str] = ""
 
+class SupplierPaymentCreate(BaseModel):
+    amount: float
+    wallet: str = "cash"
+    note: Optional[str] = None
+    client_id: Optional[str] = None
+
 class POLineItem(BaseModel):
     product_id: str
     quantity: float
@@ -427,3 +433,10 @@ class BackupExportData(BaseModel):
     employees: List[dict]
     attendance: List[dict]
     expenses: List[dict]
+    customer_payments: List[dict] = []
+    returns: List[dict] = []
+    purchase_orders: List[dict] = []
+    supplier_payments: List[dict] = []
+    payroll_runs: List[dict] = []
+    leave_requests: List[dict] = []
+    wallet_transfers: List[dict] = []

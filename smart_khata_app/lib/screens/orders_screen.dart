@@ -53,7 +53,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       if (data is List) {
         if (!mounted) return;
         setState(() {
-          _allOrders = data.reversed.toList(); // newest first
+          _allOrders = data.toList(); // server sends newest first
           _applyFilters();
           _isLoading = false;
         });
@@ -71,7 +71,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final now = DateTime.now();
     _filteredOrders = _allOrders.where((order) {
       final customerName = (order['customer_name'] ?? '').toString().toLowerCase();
-      final orderId = (order['id'] ?? '').toString().toLowerCase();
+      final orderId = '${order['id'] ?? ''} ${order['invoice_no'] ?? ''}'.toLowerCase();
       final items = (order['line_items'] as List<dynamic>? ?? [])
           .map((i) => (i['product_name'] ?? '').toString().toLowerCase())
           .join(' ');
@@ -429,7 +429,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Widget _buildOrderCard(Map<String, dynamic> order) {
-    final orderId = order['id'] ?? 'ORD-####';
+    final orderId = ReceiptHelper.label(order);
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
     final total = (order['total_amount'] ?? 0.0).toDouble();
     final paidNow = (order['amount_paid_now'] ?? total).toDouble();

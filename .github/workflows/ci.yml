@@ -27,7 +27,7 @@ jobs:
       - name: Run Backend Pytest Suite
         run: |
           cd smart_khata_backend
-          python -m pytest -v
+          python -m pytest -v --cov=app/services --cov-report=term --cov-fail-under=70
         env:
           PYTHONPATH: .
           JWT_SECRET_KEY: test_ci_secret_key_minimum_32_characters_long_12345

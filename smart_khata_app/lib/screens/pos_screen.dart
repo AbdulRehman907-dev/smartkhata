@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -109,7 +111,7 @@ class _PosScreenState extends State<PosScreen> {
       ),
       builder: (ctx) {
         final total = (orderData['total_amount'] ?? 0.0).toDouble();
-        final orderId = orderData['id'] ?? 'ORD-####';
+        final orderId = ReceiptHelper.label(orderData);
         final isKhata = (orderData['amount_added_to_khata'] ?? 0.0) > 0;
         final custName = orderData['customer_name'] ?? 'Walk-in Customer';
 
@@ -254,7 +256,8 @@ class _PosScreenState extends State<PosScreen> {
     }
 
     final clientId = 'order_${DateTime.now().millisecondsSinceEpoch}';
-    final orderId = 'ORD-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    // Shown on the receipt until the server assigns the invoice number
+    final orderId = 'PENDING-${DateTime.now().millisecondsSinceEpoch % 100000}';
     final amountPaid = _paymentMethod == 'cash' ? _totalAmount : (_paymentMethod == 'partial' ? _amountPaidNow : 0.0);
     final amountKhata = _paymentMethod == 'credit' ? _totalAmount : (_paymentMethod == 'partial' ? (_totalAmount - _amountPaidNow) : 0.0);
 
@@ -275,8 +278,8 @@ class _PosScreenState extends State<PosScreen> {
     };
 
     try {
-      final client = ApiClient();
-      await client.post('/orders', payload);
+      final res = await ApiClient().post('/orders', payload);
+      final saved = {...payload, ...Map<String, dynamic>.from(res as Map)};
 
       if (!mounted) return;
       setState(() {
@@ -285,19 +288,33 @@ class _PosScreenState extends State<PosScreen> {
         _amountPaidNow = 0.0;
         _isSubmitting = false;
       });
-      _showReceiptDialog(payload);
+      _showReceiptDialog(saved);
       _loadData();
+    } on SocketException {
+      await _queueOffline(clientId, payload);
+    } on TimeoutException {
+      await _queueOffline(clientId, payload);
     } catch (e) {
-      // OFFLINE QUEUING: Store in SQLite pending queue
-      await DatabaseHelper.instance.queueOfflineOrder(clientId, jsonEncode(payload));
-
+      // The server refused the sale (e.g. not enough stock, credit limit):
+      // nothing was saved, so do not queue it or show a receipt.
       if (!mounted) return;
-      setState(() {
-        _cartQuantities.clear();
-        _isSubmitting = false;
-      });
-      _showReceiptDialog(payload);
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('⚠️ ${e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '')}'),
+        backgroundColor: AppConstants.alertRed,
+      ));
     }
+  }
+
+  /// No connection: save the sale on the phone; it syncs later (SRS FR-13).
+  Future<void> _queueOffline(String clientId, Map<String, dynamic> payload) async {
+    await DatabaseHelper.instance.queueOfflineOrder(clientId, jsonEncode(payload));
+    if (!mounted) return;
+    setState(() {
+      _cartQuantities.clear();
+      _isSubmitting = false;
+    });
+    _showReceiptDialog(payload);
   }
 
   @override

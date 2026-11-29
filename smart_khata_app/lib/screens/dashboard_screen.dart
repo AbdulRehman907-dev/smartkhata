@@ -18,6 +18,7 @@ import 'voice_command_screen.dart';
 import 'sync_screen.dart';
 import 'cashbook_screen.dart';
 import 'employees_screen.dart';
+import 'suppliers_screen.dart';
 import 'login_screen.dart';
 import '../core/update_manager.dart';
 import '../core/database_helper.dart';
@@ -80,7 +81,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             _metrics = metricsData;
           }
           if (ordersData is List) {
-            _recentOrders = ordersData.reversed.toList(); // newest first
+            _recentOrders = ordersData.toList(); // server sends newest first
           }
           if (productsData is List) {
             _totalProducts = productsData.length;
@@ -502,7 +503,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   // ── Order Details Bottom Sheet ────────────────────────────────────────────
   void _showOrderDetail(Map<String, dynamic> order) {
-    final orderId = order['id'] ?? 'ORD-####';
+    final orderId = ReceiptHelper.label(Map<String, dynamic>.from(order));
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
     final total = (order['total_amount'] ?? 0.0).toDouble();
     final paidNow = (order['amount_paid_now'] ?? total).toDouble();
@@ -1296,7 +1297,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 _buildDashboardCard(
                                   title: 'Cash',
                                   value: _hideFinancials ? 'PKR ••••••' : 'PKR ${_formatMoney(cashCollected)}',
-                                  subText: 'In register (کیش دراز)',
+                                  subText: 'Cash sales (نقد فروخت)',
                                   icon: Icons.account_balance_wallet_outlined,
                                   onTap: () => _showWalletBreakdown(context),
                                 ),
@@ -1485,7 +1486,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       )
                     else
                       ..._recentOrders.take(5).map((order) {
-                        final orderId = order['id'] ?? 'ORD-####';
+                        final orderId = ReceiptHelper.label(Map<String, dynamic>.from(order));
                         final customerName = order['customer_name'] ?? 'Walk-in Customer';
                         final total = (order['total_amount'] ?? 0.0).toDouble();
                         final isKhata = (order['amount_added_to_khata'] ?? 0.0) > 0;
@@ -1805,6 +1806,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onTap: () {
                     Navigator.pop(context);
                     _navigateTo(const EmployeesScreen());
+                  },
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.local_shipping, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('Suppliers & Purchases', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _navigateTo(const SuppliersScreen());
                   },
                 ),
                 const SizedBox(height: 4),

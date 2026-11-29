@@ -92,7 +92,7 @@ async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str)
     # Conditional update: a decrease only applies while enough stock remains, so
     # two devices selling the last items at the same time can never drive stock
     # below zero (SRS UC-02/UC-03 business rule).
-    query = {"_id": product_id}
+    query = {"_id": prod["id"]}  # the real _id, even when called with a legacy "id" such as "prod-004"
     if quantity_change < 0:
         query["current_stock"] = {"$gte": -quantity_change}
     res = await db["products"].update_one(query, {"$inc": {"current_stock": quantity_change}, "$set": {"updated_at": now}})
@@ -169,7 +169,7 @@ async def _create_purchase_order_tx(po_data) -> Dict[str, Any]:
 
         # Increase stock and record the latest buying price (SDD 6.2)
         await adjust_stock(item.product_id, item.quantity, reason=f"Purchase order from {supplier['name']}")
-        await db["products"].update_one({"_id": item.product_id}, {"$set": {"buying_price": item.unit_cost}})
+        await db["products"].update_one({"_id": prod["id"]}, {"$set": {"buying_price": item.unit_cost}})
         processed_items.append({
             "product_id": item.product_id,
             "product_name": prod["name"],
@@ -232,3 +232,73 @@ async def adjust_stock(*args, **kwargs) -> Dict[str, Any]:
 async def create_purchase_order(*args, **kwargs) -> Dict[str, Any]:
     """Records a supplier delivery: stock, buying price, supplier balance, and payment. Runs as one database transaction."""
     return await run_transaction(_create_purchase_order_tx, *args, **kwargs)
+
+
+WALLETS = ["cash", "jazzcash", "easypaisa", "nayapay", "bank"]
+
+
+async def _pay_supplier_tx(supplier_id: str, data) -> Dict[str, Any]:
+    """Payment to a supplier outside a delivery (SRS UC-02, FR-02).
+
+    Refused when larger than the balance owed; reduces the balance, adds to
+    total paid, and posts a cash book expense (category supplier_payment, which
+    is not counted as an operating expense in profit).
+    """
+    db = get_database()
+    if data.client_id:
+        existing = await db["supplier_payments"].find_one({"client_id": data.client_id})
+        if existing:
+            existing["id"] = existing["_id"]
+            existing["duplicate"] = True
+            return existing
+    supplier = await get_supplier_by_id(supplier_id)
+    if not supplier:
+        raise LookupError("Supplier not found.")
+    wallet = (data.wallet or "cash").lower()
+    if wallet not in WALLETS:
+        raise ValueError(f"Unknown wallet '{data.wallet}'.")
+    owed = float(supplier.get("balance_owed", 0.0))
+    if data.amount <= 0:
+        raise ValueError("Payment amount must be greater than zero.")
+    if data.amount > owed + 1e-9:
+        raise ValueError(f"Payment is larger than the balance owed (Rs. {owed:.0f}).")
+    now = utc_now_iso()
+    pay_id = str(uuid.uuid4())
+    await db["suppliers"].update_one(
+        {"_id": supplier_id},
+        {"$inc": {"total_paid": data.amount, "balance_owed": -data.amount}, "$set": {"updated_at": now}},
+    )
+    doc = {
+        "_id": pay_id, "client_id": data.client_id, "supplier_id": supplier_id,
+        "supplier_name": supplier["name"], "amount": data.amount, "wallet": wallet,
+        "note": data.note or "", "date": now,
+    }
+    await db["supplier_payments"].insert_one(doc)
+    await db["expenses"].insert_one({
+        "_id": str(uuid.uuid4()), "category": "supplier_payment", "amount": data.amount,
+        "payment_method": wallet, "note": f"Payment to supplier {supplier['name']}",
+        "source_type": "supplier_payment", "source_id": pay_id, "date": now,
+    })
+    doc["id"] = pay_id
+    doc["new_balance_owed"] = round(owed - data.amount, 2)
+    return doc
+
+
+async def pay_supplier(supplier_id: str, data) -> Dict[str, Any]:
+    """Supplier payment: balance and cash book together. Runs as one database transaction."""
+    return await run_transaction(_pay_supplier_tx, supplier_id, data)
+
+
+async def get_supplier_history(supplier_id: str) -> List[Dict[str, Any]]:
+    """Purchases and payments for one supplier, newest first."""
+    db = get_database()
+    rows: List[Dict[str, Any]] = []
+    for po in await db["purchase_orders"].find({"supplier_id": supplier_id}).to_list(1000):
+        rows.append({"type": "purchase", "id": po["_id"], "date": po.get("date", ""),
+                     "amount": po.get("total_cost", 0.0), "paid": po.get("amount_paid_now", 0.0),
+                     "items": len(po.get("line_items", []))})
+    for p in await db["supplier_payments"].find({"supplier_id": supplier_id}).to_list(1000):
+        rows.append({"type": "payment", "id": p["_id"], "date": p.get("date", ""),
+                     "amount": p.get("amount", 0.0), "wallet": p.get("wallet")})
+    rows.sort(key=lambda r: r.get("date", ""), reverse=True)
+    return rows

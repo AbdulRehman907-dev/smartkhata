@@ -16,6 +16,42 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
   Map<String, dynamic>? _ledgerData;
   Map<String, dynamic>? _forecastData;
   bool _isLoading = true;
+  // Report period (SRS UC-12): today, this week, this month, or a custom range
+  String _period = 'today';
+  DateTimeRange? _custom;
+
+  String _fmt(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  DateTimeRange get _range {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (_period) {
+      case 'week':
+        return DateTimeRange(start: today.subtract(Duration(days: today.weekday - 1)), end: today);
+      case 'month':
+        return DateTimeRange(start: DateTime(now.year, now.month, 1), end: today);
+      case 'custom':
+        return _custom ?? DateTimeRange(start: today, end: today);
+      default:
+        return DateTimeRange(start: today, end: today);
+    }
+  }
+
+  Future<void> _choosePeriod(String p) async {
+    if (p == 'custom') {
+      final now = DateTime.now();
+      final picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(now.year - 2),
+        lastDate: now,
+        initialDateRange: _custom ?? DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
+      );
+      if (picked == null) return;
+      _custom = picked;
+    }
+    setState(() => _period = p);
+    _loadReportsData();
+  }
 
   @override
   void initState() {
@@ -28,7 +64,8 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
     setState(() => _isLoading = true);
     try {
       final client = ApiClient();
-      final summary = await client.get('/reports/summary?start_date=2026-01-01&end_date=2026-12-31');
+      final r = _range;
+      final summary = await client.get('/reports/summary?start_date=${_fmt(r.start)}&end_date=${_fmt(r.end)}');
       final ledger = await client.get('/cashbook/ledger');
       final forecast = await client.get('/forecast');
 
@@ -81,11 +118,28 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
 
   Widget _buildSummaryTab() {
     if (_summaryData == null) return const Center(child: Text('No summary data available', style: TextStyle(color: AppConstants.textMuted)));
+    final r = _range;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          _buildSummaryRow('Total Revenue:', 'Rs. ${_summaryData!['total_revenue']}', AppConstants.charcoal),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final p in const [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['custom', 'Custom...']])
+                ChoiceChip(
+                  label: Text(p[1]),
+                  selected: _period == p[0],
+                  selectedColor: AppConstants.softGreenChip,
+                  onSelected: (_) => _choosePeriod(p[0]),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('${_fmt(r.start)}  →  ${_fmt(r.end)}', style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
+          const SizedBox(height: 6),
+          _buildSummaryRow('Returns:', 'Rs. ${_summaryData!['total_returns'] ?? 0}', AppConstants.textMuted),
+          _buildSummaryRow('Total Revenue (net of returns):', 'Rs. ${_summaryData!['total_revenue']}', AppConstants.charcoal),
           _buildSummaryRow('Cost of Goods Sold (COGS):', 'Rs. ${_summaryData!['cost_of_goods_sold']}', AppConstants.textMuted),
           _buildSummaryRow('Gross Profit:', 'Rs. ${_summaryData!['gross_profit']}', AppConstants.deepEmerald),
           _buildSummaryRow('Total Expenses:', 'Rs. ${_summaryData!['total_expenses']}', AppConstants.alertRed),

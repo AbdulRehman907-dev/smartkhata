@@ -100,26 +100,79 @@ URDU_NAME_MAP = {
     "راشد": ["rashid"],
 }
 
+_MULTIPLIERS = {"sau": 100, "so": 100, "سو": 100, "hazar": 1000, "hazaar": 1000, "ہزار": 1000,
+                "lakh": 100000, "laakh": 100000, "لاکھ": 100000}
+# Words that are also ordinary words ("de do" = give, "no", "so") count as numbers
+# only when a multiplier follows (e.g. "do hazar").
+_AMBIGUOUS = {"do", "no", "so", "che", "ath", "nau", "دو", "نو", "سو"}
+_MODIFIERS = {"saarhe": 0.5, "sarhe": 0.5, "ساڑھے": 0.5, "sawa": 0.25, "سوا": 0.25, "pone": -0.25, "پونے": -0.25}
+
+
+def _spoken_numbers(text: str) -> List[float]:
+    """All amounts spoken in words or digits, e.g. 'ek hazar paanch sau' -> [1500.0]."""
+    tokens = re.findall(r"[\d.]+|[\w\u0600-\u06FF]+", text.lower())
+    values: List[float] = []
+    total, current, in_run, pending = 0.0, 0.0, False, 0.0
+
+    def close():
+        nonlocal total, current, in_run
+        if in_run and (total + current) > 0:
+            values.append(total + current)
+        total, current, in_run = 0.0, 0.0, False
+
+    for i, tok in enumerate(tokens):
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if tok in _MODIFIERS and (nxt in _URDU_NUM_WORDS or re.fullmatch(r"[\d.]+", nxt)):
+            pending = _MODIFIERS[tok]
+            continue
+        if tok in _MULTIPLIERS and (tok != "so" or in_run) and (tok not in ("سو",) or in_run or True):
+            if tok in ("so",) and not in_run:
+                close()
+                continue
+            value = (current if current else 1.0) * _MULTIPLIERS[tok]
+            if _MULTIPLIERS[tok] >= 1000:
+                total += value
+                current = 0.0
+            else:
+                current = value
+            in_run = True
+            continue
+        if re.fullmatch(r"\d+(?:\.\d+)?", tok):
+            if in_run and current and not total:
+                close()
+            current += float(tok) + pending
+            pending = 0.0
+            in_run = True
+            continue
+        word_val = _URDU_NUM_WORDS.get(tok)
+        if word_val is not None and " " not in tok:
+            if tok in _AMBIGUOUS and nxt not in _MULTIPLIERS:
+                close()
+                continue
+            current += float(word_val) + pending
+            pending = 0.0
+            in_run = True
+            continue
+        close()
+    close()
+    return values
+
+
 def _extract_amount(text: str) -> float:
-    """Extract monetary amounts (handles digits and spoken Urdu words, especially followed by روپے/rupees)."""
+    """Money amount in a command (digits or spoken Urdu numbers). 0 when none is spoken."""
     t = text.lower()
-    
-    # 1. Check for explicit money pattern like "500 روپے", "500 rs", "500 rupay"
-    money_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:rupay|rupees|rs|روپے|روپیہ|روپیے|کی|کا|دیے|دیا)", t)
+
+    # 1. Explicit money pattern like "500 روپے", "500 rs", "500 rupay"
+    money_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:rupay|rupees|rupaye|rs|روپے|روپیہ|روپیے)", t)
     if money_match:
         return float(money_match.group(1))
 
-    # 2. Check compound Urdu phrases (e.g., 'پانچ سو', 'پانچ ہزار', 'دو ہزار')
-    for phrase in sorted(_URDU_NUM_WORDS.keys(), key=len, reverse=True):
-        if phrase in t and _URDU_NUM_WORDS[phrase] >= 10:
-            return _URDU_NUM_WORDS[phrase]
-
-    nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
-    for n in sorted(nums, reverse=True):
-        if n >= 10:
-            return n
-    return nums[0] if nums else 500.0
-
+    # 2. Numbers in words or digits; the largest one of at least 10 is the amount
+    nums = _spoken_numbers(t)
+    big = [n for n in nums if n >= 10]
+    if big:
+        return max(big)
+    return nums[0] if nums else 0.0
 
 def _extract_quantity_from_segment(segment: str) -> float:
     """Extract quantity from a specific product clause, prioritizing unit-associated numbers."""
@@ -557,7 +610,10 @@ async def classify_and_execute_intent(
         cust_name = matched_customer["name"] if matched_customer else "Customer"
         entities = {"person": cust_name, "amount": amount, "payment_method": payment_method}
 
-        if matched_customer:
+        if matched_customer and amount <= 0:
+            follow_up_prompt = "ASK_AMOUNT"
+            reply = f"{matched_customer['name']} نے کتنے پیسے دیے؟ (How much did {matched_customer['name']} pay?)"
+        elif matched_customer:
             needs_confirmation = True
             confirm_message = f"{matched_customer['name']} سے Rs. {amount:.0f} کی ادائیگی ({payment_method.upper()}) ریکارڈ کریں؟"
             if not execute:

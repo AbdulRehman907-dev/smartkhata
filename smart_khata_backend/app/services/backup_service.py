@@ -5,7 +5,10 @@ from app.database import get_database, get_current_shop
 from app.models.schemas import utc_now_iso
 
 BACKUP_VERSION = "1.1"
-COLLECTIONS = ["products", "suppliers", "customers", "orders", "employees", "attendance", "expenses"]
+# Every shop collection (users and their passwords are never included)
+COLLECTIONS = ["products", "suppliers", "customers", "orders", "employees", "attendance", "expenses",
+               "customer_payments", "returns", "purchase_orders", "supplier_payments",
+               "payroll_runs", "leave_requests", "wallet_transfers"]
 
 
 def _checksum(backup: Dict[str, Any]) -> str:

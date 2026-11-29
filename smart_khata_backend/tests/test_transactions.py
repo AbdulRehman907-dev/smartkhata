@@ -115,3 +115,26 @@ async def test_failed_voice_action_keeps_confirmation_unused(client: AsyncClient
     # The token was not used up by the failed attempt, so the user can still confirm
     ok = await client.post("/api/ai/confirm", json={"action_token": preview["action_token"]}, headers=h)
     assert ok.status_code == 200, ok.text
+
+
+@pytest.mark.asyncio
+async def test_stock_changes_work_for_legacy_product_ids(client: AsyncClient, owner_headers):
+    """Seeded products also carry a short "id" (e.g. prod-004) that old orders refer to."""
+    from app.database import get_database, set_current_shop, reset_current_shop
+    from tests.conftest import shop_of
+    h = owner_headers
+    prod = await _product(client, h, "Cooking Oil", stock=40.0, price=470.0)
+    tok = set_current_shop(shop_of(h))
+    db = get_database()
+    await db["products"].update_one({"_id": prod["id"]}, {"$set": {"id": "prod-004"}})
+    cust = (await client.post("/api/customers", json={"name": "Ali", "phone": "0311"}, headers=h)).json()
+    await db["orders"].insert_one({"_id": "legacy-order", "customer_id": cust["id"], "subtotal": 940.0, "discount": 0.0,
+                                   "total_amount": 940.0, "payment_method": "credit", "amount_paid_now": 0.0,
+                                   "amount_added_to_khata": 940.0, "created_at": "2026-11-01T10:00:00+00:00",
+                                   "line_items": [{"product_id": "prod-004", "product_name": "Cooking Oil", "quantity": 2,
+                                                   "unit_price": 470.0, "buying_price": 400.0, "line_total": 940.0}]})
+    await db["customers"].update_one({"_id": cust["id"]}, {"$set": {"balance_due": 940.0}})
+    reset_current_shop(tok)
+    res = await client.post("/api/orders/legacy-order/returns", json={"order_id": "legacy-order", "lines": [{"product_id": "prod-004", "quantity": 1}]}, headers=h)
+    assert res.status_code == 200, res.text
+    assert await _stock(client, h, prod["id"]) == 41.0

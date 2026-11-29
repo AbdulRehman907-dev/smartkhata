@@ -15,6 +15,7 @@ class InventoryScreen extends StatefulWidget {
 
 class _InventoryScreenState extends State<InventoryScreen> {
   List<Product> _products = [];
+  List<Product> _allProducts = []; // last unfiltered list, used for the chip counts
   bool _isLoading = true;
   late int _activeFilterIndex;
   String? _selectedCategory;
@@ -82,6 +83,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
           _isLoading = false;
         });
         if (_activeFilterIndex == 0 && _searchController.text.isEmpty && (_selectedCategory == null || _selectedCategory == 'All Categories')) {
+          _allProducts = list;
           await DatabaseHelper.instance.saveProducts(list);
         }
       } else {
@@ -706,8 +708,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    int lowStockCount = _products.where((p) => p.currentStock <= p.lowStockThreshold && p.currentStock > 0).length;
-    int outOfStockCount = _products.where((p) => p.currentStock <= 0).length;
+    final counted = _allProducts.isNotEmpty ? _allProducts : _products;
+    int lowStockCount = counted.where((p) => p.currentStock <= p.lowStockThreshold && p.currentStock > 0).length;
+    int outOfStockCount = counted.where((p) => p.currentStock <= 0).length;
 
     double totalStockValuation = _products.fold(0.0, (sum, p) => sum + (p.currentStock * p.sellingPrice));
     String valDisplay = totalStockValuation >= 100000
@@ -780,7 +783,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildFilterChip('All (${_products.length})', 0),
+                  _buildFilterChip('All (${counted.length})', 0),
                   const SizedBox(width: 8),
                   _buildFilterChip('Low stock ($lowStockCount)', 1),
                   const SizedBox(width: 8),

@@ -1,0 +1,695 @@
+{
+  "base": "http://127.0.0.1:8000",
+  "run": "2b7649",
+  "at": "2026-11-29T13:10:55+00:00",
+  "passed": 97,
+  "failed": 0,
+  "results": [
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Register creates shop + owner; token carries role and shop",
+      "passed": true,
+      "detail": "{'sub': 'a6c4c5be-30f2-42b7-9001-f79fdca12d29', 'username': 'owner_2b7649', 'role': 'owner', 'shop_id': '8384563c-bc65-4e5b-80aa-ae19b97a552f', 'typ': 'access', 'exp': 1796044232}"
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01/5.2",
+      "check": "Token expires after 24 hours",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Registration cannot create an employee account",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Passwords shorter than 8 characters refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Duplicate username refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01/5.2",
+      "check": "Five wrong passwords lock the account (HTTP 423)",
+      "passed": true,
+      "detail": "([401, 401, 401, 401, 401], 423)"
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Tampered token rejected (401)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-01",
+      "requirement": "FR-01",
+      "check": "Missing token rejected (401)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-03",
+      "requirement": "FR-02",
+      "check": "Purchase: stock +50, buying price 100, supplier balance +2000",
+      "passed": true,
+      "detail": "(200, {'name': 'Farooq Traders', 'phone': '0300', 'address': '', 'notes': '', 'id': 'd76eda83-74f9-4e38-b92d-1dfe00bd23ea', 'total_purchased': 5000.0, 'total_paid': 3000.0, 'balance_owed': 2000.0, 'updated_at': '2026-11-29T13:10:33.809039+00:00'})"
+    },
+    {
+      "tc": "TC-03",
+      "requirement": "FR-02/FR-08",
+      "check": "Purchase payment posted to the cash book (3000)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-04",
+      "requirement": "FR-02",
+      "check": "Stock correction below zero rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-04",
+      "requirement": "FR-02",
+      "check": "Supplier payment above balance owed rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-02",
+      "requirement": "FR-02",
+      "check": "Supplier payment reduces balance (2000 -> 500) and records history",
+      "passed": true,
+      "detail": "{\"_id\":\"5f2946a0-f8eb-4e88-a139-509f94e46a22\",\"client_id\":null,\"supplier_id\":\"d76eda83-74f9-4e38-b92d-1dfe00bd23ea\",\"supplier_name\":\"Farooq Traders\",\"amount\":1500.0,\"wallet\":\"bank\",\"note\":\"\",\"date\":\"2026-11-29T13:10:33.822732+00:00\",\"id\":\"5f2946a0-f8eb-4e88-a139-509f94e46a22\",\"new_balance_owed\":500."
+    },
+    {
+      "tc": "FR-02",
+      "requirement": "FR-02/SDD 3.1",
+      "check": "Purchase with an invalid line changes nothing (transaction)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-02",
+      "requirement": "FR-02",
+      "check": "Purchase validation: amount paid above total refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-15",
+      "requirement": "FR-15",
+      "check": "Owner creates employee with login; employee can log in",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-02",
+      "requirement": "FR-01/5.2",
+      "check": "Employee refused all 18 owner-only endpoints (403)",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "tc": "TC-02",
+      "requirement": "5.2 tenant",
+      "check": "Another shop's records are 'not found' (404)",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "tc": "TC-02",
+      "requirement": "5.2 tenant",
+      "check": "Another shop's lists are empty",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-02",
+      "requirement": "5.2 tenant",
+      "check": "Cannot change another shop's customer",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-05",
+      "requirement": "FR-03",
+      "check": "Employee credit sale: stock -2, khata +300, no cash income",
+      "passed": true,
+      "detail": "{\"id\":\"810d99ca-0c34-43ca-b464-d344cb56e012\",\"line_items\":[{\"product_id\":\"fe46d7ff-baa4-427f-8fc2-86f4a79bb7ea\",\"product_name\":\"Sugar\",\"category\":\"Grocery\",\"buying_price\":130.0,\"unit_price\":150.0,\"qua"
+    },
+    {
+      "tc": "TC-05",
+      "requirement": "FR-03",
+      "check": "Employee cannot see customer balances",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-05",
+      "requirement": "FR-03",
+      "check": "Sequential invoice numbers per shop",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-06",
+      "requirement": "FR-03",
+      "check": "Same client_id never creates a second order",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-06",
+      "requirement": "FR-03",
+      "check": "Quantity above stock rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-03",
+      "requirement": "FR-03",
+      "check": "Credit sale without customer rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-03",
+      "requirement": "FR-03/UC-03",
+      "check": "Credit limit: employee refused beyond limit",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-03",
+      "requirement": "FR-03/UC-03",
+      "check": "Partial payment 0 rejected; valid partial splits khata/wallet",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-03",
+      "requirement": "FR-03",
+      "check": "Employee sees only own orders",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-03",
+      "requirement": "FR-03",
+      "check": "Discount above subtotal rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-04",
+      "requirement": "FR-04",
+      "check": "Khata payment reduces balance once (duplicate ignored)",
+      "passed": true,
+      "detail": "(450.0, 250.0)"
+    },
+    {
+      "tc": "TC-08",
+      "requirement": "FR-04",
+      "check": "Payment above balance kept as an advance (negative balance)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-04",
+      "requirement": "FR-04",
+      "check": "Payment amount <= 0 rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-07",
+      "requirement": "FR-03/FR-04",
+      "check": "Return: value 270 (after 10% discount) -> 140 off khata, 130 refunded, stock +2",
+      "passed": true,
+      "detail": "{'_id': '8122c713-d780-42df-a9c2-25f2d68dd75e', 'client_id': 'rt-2b7649', 'order_id': '9a14c51f-65de-4eb1-9893-ecb0c45a77f4', 'invoice_no': 4, 'customer_id': 'a4236874-8595-4c16-a5b4-3ec8985b769c', 'lines': [{'product_id': 'fe46d7ff-baa4-427f-8fc2-86f4a79bb7ea', 'product_name': 'Sugar', 'quantity': "
+    },
+    {
+      "tc": "TC-07",
+      "requirement": "FR-03",
+      "check": "Return beyond remaining quantity rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-07",
+      "requirement": "FR-03",
+      "check": "Same return client_id never applied twice",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-04",
+      "requirement": "FR-04",
+      "check": "Returns are owner-only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-04",
+      "requirement": "FR-04",
+      "check": "Khata history shows credit sale, payment and return",
+      "passed": true,
+      "detail": "['return', 'payment_received', 'sale_credit']"
+    },
+    {
+      "tc": "TC-09",
+      "requirement": "FR-05",
+      "check": "Voice payment returns confirmation + token; nothing saved yet",
+      "passed": true,
+      "detail": "Muhammad Ali سے Rs. 500 کی ادائیگی (JAZZCASH) ریکارڈ کریں؟ (تصدیق کے لیے ہاں دبائیں)"
+    },
+    {
+      "tc": "TC-09",
+      "requirement": "FR-05",
+      "check": "Confirmed within 60 s -> executed (balance -500)",
+      "passed": true,
+      "detail": "{\"intent\":\"record_payment\",\"entities\":{\"person\":\"Muhammad Ali\",\"amount\":500.0,\"payment_method\":\"jazzcash\"},\"reply\":\"✅ Rs. 500 کی ادائیگی Muhammad Ali "
+    },
+    {
+      "tc": "TC-09",
+      "requirement": "FR-05",
+      "check": "Same confirmation cannot be used twice (409)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-09",
+      "requirement": "FR-05",
+      "check": "Another shop cannot use the confirmation (403)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-09",
+      "requirement": "FR-05",
+      "check": "Normal login token is not accepted as a confirmation (410)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-10",
+      "requirement": "FR-05",
+      "check": "Employee voice refused: 'aaj ki sale kitni hui'",
+      "passed": true,
+      "detail": "run_report"
+    },
+    {
+      "tc": "TC-10",
+      "requirement": "FR-05",
+      "check": "Employee voice refused: 'Muhammad Ali ka hisaab dikhao'",
+      "passed": true,
+      "detail": "check_balance"
+    },
+    {
+      "tc": "TC-10",
+      "requirement": "FR-05",
+      "check": "Employee voice refused: 'Bijli ka bill 2000 rupay cash'",
+      "passed": true,
+      "detail": "add_expense"
+    },
+    {
+      "tc": "TC-10",
+      "requirement": "FR-05",
+      "check": "Employee voice allowed: stock check",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-10",
+      "requirement": "FR-05",
+      "check": "Out-of-scope command -> unknown (asked to rephrase)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-05",
+      "requirement": "FR-05",
+      "check": "Two confirmed voice sales create two orders (none dropped)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-11",
+      "requirement": "FR-14",
+      "check": "Intent model: 10/10 fresh sentences correct",
+      "passed": true,
+      "detail": "{}"
+    },
+    {
+      "tc": "TC-11",
+      "requirement": "FR-14",
+      "check": "Entity extraction: 'panj sau' -> 500, customer matched",
+      "passed": true,
+      "detail": "{'person': 'Tariq Mahmood', 'amount': 500.0, 'payment_method': 'cash'}"
+    },
+    {
+      "tc": "TC-11",
+      "requirement": "FR-14",
+      "check": "Held-out-pattern accuracy 87.3% (target >= 85%)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-05",
+      "requirement": "Table 4.16",
+      "check": "generate_bill returns the latest order",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-12",
+      "requirement": "FR-06",
+      "check": "Employee: only self, today, present",
+      "passed": true,
+      "detail": "[403, 403, 403]"
+    },
+    {
+      "tc": "TC-12",
+      "requirement": "FR-06",
+      "check": "Owner's entry wins over employee's",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-12",
+      "requirement": "FR-06",
+      "check": "Invalid status rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-12",
+      "requirement": "FR-06",
+      "check": "Leave beyond quota is unpaid (quota 2: 2 paid, 1 unpaid)",
+      "passed": true,
+      "detail": "{'id': '418566fa-1471-47ac-ac35-984dcc429a13', 'employee_id': '830629e3-ce00-46ff-8839-78e8fb0cb439', 'employee_name': 'Bilal Cashier', 'leave_type': 'casual', 'start_date': '2026-06-01', 'end_date': '2026-06-03', 'days_requested': 3, 'paid_days': 2, 'unpaid_days': 1, 'status': 'approved', 'reason':"
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Monthly 30,000, 2 absent + 1 half day -> 27,500",
+      "passed": true,
+      "detail": "27500.0"
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Paying before finalizing refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Finalize refused while other employees have unmarked days",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Finalize succeeds once every day is marked",
+      "passed": true,
+      "detail": "{\"id\":\"0574d7a4-92ae-484f-8d74-8e57d469b6cf\",\"month\":\"2026-09\",\"lines\":[{\"employee_id\":\"830629e3-ce00-46ff-8839-78e8fb0c"
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-06/FR-07",
+      "check": "Attendance of a finalized month cannot change",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Paying posts the salary expense to the cash book",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-13",
+      "requirement": "FR-07",
+      "check": "Paid month cannot be reopened",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-14",
+      "requirement": "FR-08",
+      "check": "Expense above wallet balance refused (409)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-14",
+      "requirement": "FR-08",
+      "check": "Owner override records it",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-14",
+      "requirement": "FR-08",
+      "check": "Transfer: linked pair, total unchanged",
+      "passed": true,
+      "detail": "{\"_id\":\"1db57d6a-a2ea-4af9-ae4d-cdb71157cde3\",\"transfer_id\":\"8d79b2ad-749d-4626-845c-27f3cdc6c0bf\",\"from_wallet\":\"jazzcash\",\"to_wallet\":\"bank\",\"amount"
+    },
+    {
+      "tc": "TC-14",
+      "requirement": "FR-08",
+      "check": "Transfer larger than the source wallet refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-14",
+      "requirement": "FR-08",
+      "check": "Wallet balances calculated per wallet (cash, jazzcash, easypaisa, bank)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-08",
+      "requirement": "FR-08",
+      "check": "Expense amount <= 0 rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-15",
+      "requirement": "FR-09",
+      "check": "PDF invoice generated",
+      "passed": true,
+      "detail": "200"
+    },
+    {
+      "tc": "TC-15",
+      "requirement": "FR-09",
+      "check": "Other shop's invoice not found",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-15",
+      "requirement": "FR-09",
+      "check": "Employee can get own order's invoice",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-16",
+      "requirement": "FR-10",
+      "check": "Revenue net of returns (sales - 270 returned)",
+      "passed": true,
+      "detail": "(1770.0, 2040.0)"
+    },
+    {
+      "tc": "TC-16",
+      "requirement": "FR-10",
+      "check": "Gross profit = revenue - COGS; net = gross - expenses",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-16",
+      "requirement": "FR-10",
+      "check": "Expenses = utilities 500 + salaries paid; purchases, supplier payments, transfers excluded",
+      "passed": true,
+      "detail": "(58000.0, 57500.0)"
+    },
+    {
+      "tc": "TC-16",
+      "requirement": "FR-10",
+      "check": "Dashboard has revenue, profit, cash, khata, low stock",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-17",
+      "requirement": "FR-11",
+      "check": "New product (< 7 days) uses threshold rule only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-17",
+      "requirement": "FR-11",
+      "check": "Reorder = ceil(predicted + threshold - stock), never negative",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-17",
+      "requirement": "FR-11",
+      "check": "Restock list ordered most urgent first",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-18",
+      "requirement": "FR-12",
+      "check": "Backup contains all shop data incl. payments, returns, payroll",
+      "passed": true,
+      "detail": "{'products': 2, 'suppliers': 1, 'customers': 2, 'orders': 7, 'employees': 3, 'attendance': 94, 'expenses': 4, 'customer_payments': 4, 'returns': 1, 'purchase_orders': 1, 'supplier_payments': 1, 'payroll_runs': 1, 'leave_requests': 1, 'wallet_transfers': 1}"
+    },
+    {
+      "tc": "TC-18",
+      "requirement": "FR-12/5.2",
+      "check": "Backup contains no passwords, hashes or tokens",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-18",
+      "requirement": "FR-12/5.3",
+      "check": "Export -> import into same shop restores 100% of records",
+      "passed": true,
+      "detail": "{\"status\":\"success\",\"restored_at\":\"2026-11-29T13:10:34.844961+00:00\",\"counts\":{\"products\":2,\"suppliers\":1,\"customers\":2,\"orders\":7,\"employees\":3,\"attendance\":94,\"expenses\":4,\"customer_payments\":4,\"ret"
+    },
+    {
+      "tc": "TC-18",
+      "requirement": "FR-12",
+      "check": "Backup from another shop rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-18",
+      "requirement": "FR-12",
+      "check": "Edited backup rejected (checksum)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-19",
+      "requirement": "FR-13/5.3",
+      "check": "100 sync runs (28 dropped responses): no loss, no duplicates",
+      "passed": true,
+      "detail": "(160.0, 160)"
+    },
+    {
+      "tc": "TC-19",
+      "requirement": "FR-13",
+      "check": "Rejected record reported as failed with a reason",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-19",
+      "requirement": "FR-13",
+      "check": "Employee cannot sync owner-only records",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "FR-13",
+      "requirement": "FR-13/2.4",
+      "check": "Sync pull for employees hides customer balances",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-20",
+      "requirement": "FR-15",
+      "check": "Edit employee details",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-20",
+      "requirement": "FR-15",
+      "check": "Deactivated employee: session refused + login refused",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-20",
+      "requirement": "FR-15",
+      "check": "Reactivate + reset password works",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-21",
+      "requirement": "FR-16",
+      "check": "APK checksum published and matches the download",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "tc": "TC-22",
+      "requirement": "5.1",
+      "check": "Catalogue of 1,000 products created (1 s)",
+      "passed": true,
+      "detail": "1000"
+    },
+    {
+      "tc": "TC-22",
+      "requirement": "5.1",
+      "check": "API p95 with 20 concurrent users, 1,000 products: 148 ms (target <= 500 ms)",
+      "passed": true,
+      "detail": "148 ms"
+    },
+    {
+      "tc": "TC-22",
+      "requirement": "5.1",
+      "check": "500 queued records synced in 11.1 s (target <= 60 s)",
+      "passed": true,
+      "detail": "11.1 s"
+    },
+    {
+      "tc": "TC-22",
+      "requirement": "5.1",
+      "check": "Voice classification + reply (server side) p90: 54 ms of the 5 s budget",
+      "passed": true,
+      "detail": "54 ms"
+    },
+    {
+      "tc": "TC-23",
+      "requirement": "5.5",
+      "check": "Usability session with 5 shopkeepers",
+      "passed": null,
+      "detail": "manual"
+    }
+  ]
+}

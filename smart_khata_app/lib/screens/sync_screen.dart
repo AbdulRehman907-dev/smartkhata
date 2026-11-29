@@ -91,6 +91,11 @@ class _SyncScreenState extends State<SyncScreen> {
         final tempDir = await getTemporaryDirectory();
         final file = File('${tempDir.path}/$fileName');
         await file.writeAsString(jsonStr, flush: true);
+        // Keep a copy in the app's own storage so it can be restored later (FR-12)
+        final keepDir = Directory('${(await getApplicationDocumentsDirectory()).path}/backups');
+        await keepDir.create(recursive: true);
+        final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+        await File('${keepDir.path}/smart_khata_backup_$stamp.json').writeAsString(jsonStr, flush: true);
 
         final xfile = XFile(file.path, mimeType: 'application/json', name: fileName);
         await Share.shareXFiles(
@@ -214,6 +219,20 @@ class _SyncScreenState extends State<SyncScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: _isSyncing ? null : _restoreBackup,
+                icon: const Icon(Icons.restore, color: AppConstants.deepEmerald, size: 20),
+                label: const Text('RESTORE FROM BACKUP', style: TextStyle(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 14)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppConstants.deepEmerald, width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
             if (_failed.isNotEmpty) ...[
               const SizedBox(height: 24),
               Align(
@@ -272,6 +291,93 @@ class _SyncScreenState extends State<SyncScreen> {
         ),
       ),
     );
+  }
+
+  /// Restore (SRS UC-09, FR-12): shows what the backup contains and asks
+  /// before importing. The server checks the shop, version and checksum.
+  Future<void> _restoreBackup() async {
+    String? jsonStr;
+    final saved = <File>[];
+    if (!kIsWeb) {
+      final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/backups');
+      if (await dir.exists()) {
+        saved.addAll(dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')));
+        saved.sort((a, b) => b.path.compareTo(a.path));
+      }
+    }
+    if (!mounted) return;
+    final pasteCtrl = TextEditingController();
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restore from backup'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (saved.isNotEmpty) const Text('Backups saved on this phone:', style: TextStyle(fontWeight: FontWeight.bold)),
+              for (final f in saved.take(10))
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.description),
+                  title: Text(f.path.split(Platform.pathSeparator).last),
+                  onTap: () => Navigator.pop(ctx, 'file:${f.path}'),
+                ),
+              const SizedBox(height: 8),
+              const Text('Or paste the backup file contents:'),
+              TextField(controller: pasteCtrl, maxLines: 4, decoration: const InputDecoration(hintText: '{ "version": ... }')),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, 'paste'), child: const Text('USE PASTED')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    try {
+      jsonStr = choice.startsWith('file:') ? await File(choice.substring(5)).readAsString() : pasteCtrl.text.trim();
+      final data = Map<String, dynamic>.from(jsonDecode(jsonStr) as Map);
+      final counts = <String, int>{
+        for (final e in data.entries)
+          if (e.value is List) e.key: (e.value as List).length,
+      };
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Restore this backup?'),
+          content: Text([
+            'Exported: ${data['exported_at'] ?? '?'}',
+            '',
+            ...counts.entries.where((e) => e.value > 0).map((e) => '${e.key}: ${e.value}'),
+            '',
+            'Records are merged by id; newer records are not deleted.',
+          ].join('\n')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('RESTORE')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      setState(() => _isSyncing = true);
+      final res = await ApiClient().post('/backup/import', data);
+      if (!mounted) return;
+      final restored = Map<String, dynamic>.from((res as Map)['counts'] as Map);
+      setState(() {
+        _syncMessage = 'Backup restored: ${restored.values.fold<int>(0, (a, v) => a + (v as int))} records.';
+        _isSyncing = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _syncMessage = 'Restore failed: ${e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '')}';
+        _isSyncing = false;
+      });
+    }
   }
 
   Widget _buildQueueTile(String title, String count) {

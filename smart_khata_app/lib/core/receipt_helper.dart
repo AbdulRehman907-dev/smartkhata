@@ -9,6 +9,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'constants.dart';
 
 class ReceiptHelper {
+  /// "Invoice #12" once the server has assigned a number, otherwise the local id.
+  static String label(Map<String, dynamic> order) {
+    final inv = order['invoice_no'];
+    if (inv != null && '$inv'.isNotEmpty) return 'Invoice #$inv';
+    final id = (order['id'] ?? 'PENDING').toString();
+    return id.length > 12 ? '#${id.substring(0, 8)}' : id;
+  }
+
   static String formatMoney(num val) {
     return NumberFormat('#,##0').format(val);
   }
@@ -25,7 +33,7 @@ class ReceiptHelper {
 
   /// Builds a formatted plain-text receipt suitable for WhatsApp, SMS, or Telegram
   static String buildReceiptText(Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) {
-    final orderId = order['id'] ?? 'ORD-####';
+    final orderId = label(order);
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
     final total = (order['total_amount'] ?? 0.0).toDouble();
     final paidNow = (order['amount_paid_now'] ?? total).toDouble();
@@ -96,14 +104,14 @@ class ReceiptHelper {
     }
 
     // Fallback to standard native Share sheet
-    await Share.share(text, subject: 'Smart Khata Receipt - ${order['id']}');
+    await Share.share(text, subject: 'Smart Khata Receipt - ${label(order)}');
   }
 
   /// Prints 80mm thermal receipt using Android/Web print manager
   static Future<void> printReceiptPdf(Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) async {
     final doc = pw.Document();
 
-    final orderId = order['id'] ?? 'ORD-####';
+    final orderId = label(order);
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
     final total = (order['total_amount'] ?? 0.0).toDouble();
     final paidNow = (order['amount_paid_now'] ?? total).toDouble();
@@ -211,7 +219,7 @@ class ReceiptHelper {
 
   /// Interactive Modal Thermal Receipt Dialog with Print and Share buttons
   static void showReceiptDialog(BuildContext context, Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) {
-    final orderId = order['id'] ?? 'ORD-####';
+    final orderId = label(order);
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
     final total = (order['total_amount'] ?? 0.0).toDouble();
     final paidNow = (order['amount_paid_now'] ?? total).toDouble();
