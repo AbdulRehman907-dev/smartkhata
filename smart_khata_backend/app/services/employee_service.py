@@ -292,9 +292,17 @@ async def create_leave_request(*args, **kwargs) -> Dict[str, Any]:
 
 # ── Employee & account management (SRS UC-13, FR-15) ─────────────────────────
 async def _with_username(emp: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if emp and emp.get("user_account_id"):
-        u = await get_raw_database()["users"].find_one({"_id": emp["user_account_id"], "shop_id": get_current_shop()})
-        emp["username"] = u.get("username") if u else None
+    if not emp:
+        return emp
+    users = get_raw_database()["users"]
+    u = None
+    if emp.get("user_account_id"):
+        u = await users.find_one({"_id": emp["user_account_id"], "shop_id": get_current_shop()})
+    if u is None:  # logins created by older seeds only point from the user to the employee
+        u = await users.find_one({"employee_id": emp["id"], "shop_id": get_current_shop()})
+        if u:
+            emp["user_account_id"] = u["_id"]
+    emp["username"] = u.get("username") if u else None
     return emp
 
 
@@ -326,6 +334,8 @@ async def set_employee_active(employee_id: str, active: bool) -> Optional[Dict[s
     if not emp:
         return None
     await db["employees"].update_one({"_id": employee_id}, {"$set": {"active": active, "updated_at": utc_now_iso()}})
+    await get_raw_database()["users"].update_many(
+        {"employee_id": employee_id, "shop_id": get_current_shop()}, {"$set": {"is_active": active}})
     if emp.get("user_account_id"):
         await get_raw_database()["users"].update_one(
             {"_id": emp["user_account_id"], "shop_id": get_current_shop()}, {"$set": {"is_active": active}})
@@ -344,6 +354,8 @@ async def set_employee_login(employee_id: str, data) -> Optional[Dict[str, Any]]
     user = None
     if emp.get("user_account_id"):
         user = await raw["users"].find_one({"_id": emp["user_account_id"], "shop_id": get_current_shop()})
+    if user is None:
+        user = await raw["users"].find_one({"employee_id": employee_id, "shop_id": get_current_shop()})
     if user:
         await raw["users"].update_one({"_id": user["_id"]}, {"$set": {
             "hashed_password": hash_password(data.password), "failed_logins": 0, "locked_until": None,
