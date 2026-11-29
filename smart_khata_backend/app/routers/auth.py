@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, HTTPException, status  # type: ignore
-from app.models.schemas import UserRegister, UserLogin, TokenResponse, utc_now_iso
+from fastapi import APIRouter, Depends, HTTPException, status  # type: ignore
+from app.models.schemas import UserRegister, UserLogin, TokenResponse, PasswordChange, utc_now_iso
+from app.auth.dependencies import get_current_user
 from app.database import get_raw_database, run_transaction
 from app.auth.security import hash_password, verify_password, create_access_token, needs_rehash
 
@@ -120,3 +121,20 @@ async def login(credentials: UserLogin):
 
     shop = await db["shops"].find_one({"_id": user.get("shop_id")}) if user.get("shop_id") else None
     return _response(user, shop)
+
+
+@router.post("/change-password")
+async def change_password(data: PasswordChange, current_user: dict = Depends(get_current_user)):
+    """Logged-in user (owner or employee) changes their own password."""
+    if not verify_password(data.current_password, current_user["hashed_password"]):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    if len(data.new_password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status_code=400, detail=f"New password must be at least {MIN_PASSWORD_LENGTH} characters.")
+    if data.new_password == data.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from the current one.")
+    db = get_raw_database()
+    await db["users"].update_one({"_id": current_user["_id"]}, {"$set": {
+        "hashed_password": hash_password(data.new_password),
+        "failed_logins": 0, "locked_until": None, "password_changed_at": utc_now_iso(),
+    }})
+    return {"message": "Password changed."}

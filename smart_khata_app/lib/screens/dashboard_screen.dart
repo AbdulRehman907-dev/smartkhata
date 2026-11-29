@@ -715,6 +715,88 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (_) {}
   }
 
+  // ── Change Password Dialog ─────────────────────────────────────────────────
+  void _showChangePasswordDialog(BuildContext context) {
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    String? error;
+    bool saving = false;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> save() async {
+            if (current.text.isEmpty || next.text.isEmpty) {
+              setDialogState(() => error = 'Fill in all fields.');
+              return;
+            }
+            if (next.text.length < 8) {
+              setDialogState(() => error = 'New password must be at least 8 characters.');
+              return;
+            }
+            if (next.text != confirm.text) {
+              setDialogState(() => error = 'New passwords do not match.');
+              return;
+            }
+            setDialogState(() { saving = true; error = null; });
+            try {
+              await ApiClient().post('/auth/change-password', {
+                'current_password': current.text,
+                'new_password': next.text,
+              });
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              if (!mounted) return;
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                const SnackBar(content: Text('Password changed. Use the new password next time you log in.')),
+              );
+            } catch (e) {
+              setDialogState(() {
+                saving = false;
+                error = e is SocketException
+                    ? 'No connection. Password can only be changed online.'
+                    : e.toString().replaceAll('HttpException: ', '');
+              });
+            }
+          }
+
+          InputDecoration deco(String label, {String? helper}) => InputDecoration(labelText: label, helperText: helper, border: const OutlineInputBorder());
+          return AlertDialog(
+            title: Text('Change Password', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: current, obscureText: true, decoration: deco('Current password')),
+                  const SizedBox(height: 12),
+                  TextField(controller: next, obscureText: true, decoration: deco('New password', helper: 'At least 8 characters')),
+                  const SizedBox(height: 12),
+                  TextField(controller: confirm, obscureText: true, decoration: deco('Confirm new password'),
+                      onSubmitted: (_) => saving ? null : save()),
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(error!, style: GoogleFonts.inter(color: AppConstants.alertRed, fontSize: 13)),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: saving ? null : () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: saving ? null : save,
+                child: saving
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   // ── Store Settings Dialog ──────────────────────────────────────────────────
   void _showStoreSettingsDialog(BuildContext context) {
     final storeController = TextEditingController(text: _storeName);
@@ -1724,13 +1806,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _showDrawerMenu(BuildContext context) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true, // the owner menu is taller than the default 9/16 sheet
       backgroundColor: AppConstants.creamBg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
         return SafeArea(
-          child: Container(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+            child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1781,6 +1866,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onTap: () {
                     Navigator.pop(context);
                     _navigateTo(const SyncScreen());
+                  },
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.lock_reset, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('پاس ورڈ تبدیل کریں (Change Password)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _showChangePasswordDialog(context);
                   },
                 ),
                 if (_userRole == 'owner') ...[
@@ -1873,6 +1970,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   },
                 ),
               ],
+            ),
             ),
           ),
         );
