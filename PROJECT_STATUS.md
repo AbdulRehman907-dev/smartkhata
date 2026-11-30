@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps` (all work committed, **not pushed**, not merged to `main` yet)
+Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps`, pushed and kept equal to `main` (`main` is what Render deploys)
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -37,21 +37,36 @@ Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps` (all work c
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 95 backend tests pass, covering 84% of `app/services`. CI fails below 70%.
+  - 111 backend tests and 8 Flutter tests pass. CI fails below 70% coverage of `app/services`.
   - Acceptance suite: 97 of 97 checks pass (`scripts/acceptance_test.py --base http://127.0.0.1:8001`). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
 
-## Done on 30 Nov 2026 (not committed yet)
-- Code review (5 reviewers) and security review of main...feat/voice-model-and-srs-gaps: 15 findings, all fixed with tests (tests/test_phone_findings.py).
-- Real-phone bugs fixed: Rs.-worth sales ("400 کی چینی" = Rs. 400 of sugar), total balance no longer subtracts advances, update offered only when an APK exists (APP_VERSION_CODE / APP_VERSION_NAME settings), dashboard placeholder numbers removed.
-- The phones talk to the Render server (smartkhata-api-fyp.onrender.com), which runs the OLD main code. The Urdu voice failures seen on the phone are already fixed on this branch; they reach the phones only after merge + push + Render deploy.
-- Flutter analyzer: no issues. Acceptance: 97/97. Web build tested in the browser (voice report, payment, cancel, credit sale).
+## Release and hosting
+- **Server:** Render free plan, service `smartkhata-api-fyp` (https://smartkhata-api-fyp.onrender.com), Docker build from `smart_khata_backend/`. Auto-deploys on every push to `main` that changes that folder. Database: MongoDB Atlas; Render's `MONGO_URI` must match the working value in `smart_khata_backend/.env`.
+- **Kept awake for free:** `.github/workflows/keep-alive.yml` pings the server every 10 minutes (public repo = free Actions; about 744 h a month fits Render's 750 free hours). GitHub pauses scheduled jobs after 60 days without commits: re-enable it in the Actions tab. The app also sends a wake-up request on launch.
+- **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
+- **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
+- **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
+- **Current version:** 1.0.0 (build 5). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
+- `flutter install` uninstalls first and wipes the phone's local data; use `adb install -r <apk>` to update a plugged-in phone and keep its data.
+
+## Done on 30 Nov 2026
+- Code review (5 reviewers) and security review of main...feat/voice-model-and-srs-gaps: 15 findings, all fixed with tests (`tests/test_phone_findings.py`).
+- Real-phone bugs fixed: Rs.-worth sales ("400 کی چینی" = Rs. 400 of sugar), total balance no longer subtracts advances, update offered only when an APK exists, dashboard placeholder numbers removed.
+- Render fixed (wrong Atlas password in its `MONGO_URI`) and deploying from `main`; GitHub CI green.
+- Repo cleanup: scratch scripts, machine-specific configs and unused Railway/Procfile files removed; `.gitignore` tidied.
+- 1.0.1 to 1.0.2: show/hide password on login, cloud server retried after a cold-start timeout, clean error messages.
+- 1.0.3: receipts shared as PDF; monthly customer statement PDF (`GET /api/customers/{id}/statement?month=YYYY-MM`: purchases by product, paid vs on khata, payments, running balance); voice reads "5 س" as 500 and "Ali ka record do" opens his statement; duplicate dashboard card and wrong "today orders" count fixed.
+- Build 5 (named 1.0.0): forgotten-password reset with a recovery code (shown at sign-up; menu → Recovery Code for existing users; login → Forgot password?); partner logins with full owner access (menu → Partners; the main owner cannot be removed); app wake-up ping. Checked in the web build against an in-memory backend.
 
 ## Still to do
-1. **Commit** the 30 Nov fixes (ask the user first).
-2. **Merge and push** when the user approves, so Render redeploys. Never commit .env or Smart_Khata_Session_Report.docx.
-3. **Build a new APK** and copy it to the server path in app/routers/app_update.py; bump pubspec version, AppConstants.appVersionCode and APP_VERSION_CODE together. Install it on the second phone (it still runs an old APK with mock numbers).
-4. **Re-test on the phones** after deploy: voice, printer, APK update, offline sync.
-5. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
-6. CLAUDE.md in the repo root is empty and untracked. Check with the user.
+1. **Re-test on the phones** after updating to build 5: PDF receipt, monthly statement, voice ("500 کے چاول", "record do"), partners, recovery code, printer, offline sync.
+2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
+3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
+4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
+
+## Possible future work (for the report)
+- Silent updates need the Play Store (USD 25 developer account and a proper release key).
+- Password recovery is by code only; e-mail or SMS reset would need a paid or third-party service.
+- Render free plan: one service, 750 hours a month; a paid plan or another host is needed for more.

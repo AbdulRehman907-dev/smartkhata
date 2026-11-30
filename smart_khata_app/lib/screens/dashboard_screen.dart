@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../core/account_helper.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/receipt_helper.dart';
@@ -1865,7 +1866,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Icon(Icons.system_update_rounded, color: AppConstants.deepEmerald, size: 20),
                   ),
                   title: Text('اپ ڈیٹ چیک کریں (Check for Updates)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
-                  subtitle: Text('Installed: v${AppConstants.appVersion}', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+                  subtitle: Text('Installed: v${AppConstants.appVersion} (Build ${AppConstants.appVersionCode})', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
                   onTap: () {
                     Navigator.pop(context);
                     AppUpdateManager.checkForUpdate(context, showNoUpdateMessage: true);
@@ -1895,7 +1896,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _showChangePasswordDialog(context);
                   },
                 ),
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.key_outlined, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('ریکوری کوڈ (Recovery Code)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  subtitle: Text('Reset your password if you forget it', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    AccountHelper.createRecoveryCode(this.context);
+                  },
+                ),
                 if (_userRole == 'owner') ...[
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: AppConstants.softGreenChip,
+                    child: Icon(Icons.group_add_outlined, color: AppConstants.deepEmerald, size: 20),
+                  ),
+                  title: Text('شراکت دار (Partners)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: AppConstants.charcoal)),
+                  subtitle: Text('Owner logins for this shop', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+                  onTap: () {
+                    Navigator.pop(context);
+                    AccountHelper.showPartners(this.context);
+                  },
+                ),
                 const SizedBox(height: 4),
                 ListTile(
                   leading: const CircleAvatar(

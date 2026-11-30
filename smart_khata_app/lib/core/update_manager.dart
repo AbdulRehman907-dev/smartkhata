@@ -39,6 +39,7 @@ class AppUpdateManager {
         _showUpdateDialog(
           context,
           serverVersion: serverVersion,
+          serverVersionCode: serverVersionCode,
           downloadUrl: downloadUrl,
           releaseNotesUr: releaseNotesUr,
           releaseNotesEn: releaseNotesEn,
@@ -50,7 +51,7 @@ class AppUpdateManager {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'آپ کا ایپ تازہ ترین ورژن (v${AppConstants.appVersion}) پر ہے۔',
+              'آپ کا ایپ تازہ ترین ورژن (v${AppConstants.appVersion}, Build ${AppConstants.appVersionCode}) پر ہے۔',
               style: GoogleFonts.inter(fontWeight: FontWeight.bold),
             ),
             backgroundColor: AppConstants.deepEmerald,
@@ -72,6 +73,7 @@ class AppUpdateManager {
   static void _showUpdateDialog(
     BuildContext context, {
     required String serverVersion,
+    required int serverVersionCode,
     required String downloadUrl,
     required String releaseNotesUr,
     required String releaseNotesEn,
@@ -126,7 +128,7 @@ class AppUpdateManager {
                     border: Border.all(color: AppConstants.softBorder),
                   ),
                   child: Text(
-                    'v${AppConstants.appVersion} ➔ v$serverVersion',
+                    'v${AppConstants.appVersion} (Build ${AppConstants.appVersionCode}) ➔ v$serverVersion (Build $serverVersionCode)',
                     style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13, color: AppConstants.deepEmerald),
                   ),
                 ),

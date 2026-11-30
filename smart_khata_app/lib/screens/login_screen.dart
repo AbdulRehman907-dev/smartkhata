@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/account_helper.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import 'dashboard_screen.dart';
@@ -111,6 +112,11 @@ class _LoginScreenState extends State<LoginScreen> {
       await prefs.setString(AppConstants.storeNameKey, storeName);
 
       if (!mounted) return;
+      final code = response['recovery_code']?.toString();
+      if (code != null && code.isNotEmpty) {
+        await AccountHelper.showRecoveryCode(context, code);
+        if (!mounted) return;
+      }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const DashboardScreen()),
       );
@@ -408,6 +414,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
+                if (!_isRegisterMode)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => AccountHelper.forgotPassword(context, username: _usernameController.text.trim()),
+                      child: Text('پاس ورڈ بھول گئے؟ (Forgot password?)',
+                          style: GoogleFonts.inter(fontSize: 12, color: AppConstants.deepEmerald, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
                 const SizedBox(height: 24),
 
                 // Primary Action Button (Login or Register)

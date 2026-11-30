@@ -36,6 +36,18 @@ class TokenResponse(BaseModel):
     store_name: Optional[str] = "Smart Khata Store"
     shop_id: Optional[str] = None
     employee_id: Optional[str] = None
+    # Only on sign-up: shown once so the owner can reset a forgotten password.
+    recovery_code: Optional[str] = None
+
+class PasswordReset(BaseModel):
+    username: str
+    recovery_code: str
+    new_password: str
+
+class PartnerCreate(BaseModel):
+    name: str
+    username: str
+    password: str
 
 # Product & Stock
 class ProductCreate(BaseModel):
