@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
     # Version of the APK this server hands out (must match smart_khata_app/pubspec.yaml).
-    APP_VERSION_CODE: int = int(os.getenv("APP_VERSION_CODE", "2"))
-    APP_VERSION_NAME: str = os.getenv("APP_VERSION_NAME", "1.0.1")
+    APP_VERSION_CODE: int = int(os.getenv("APP_VERSION_CODE", "3"))
+    APP_VERSION_NAME: str = os.getenv("APP_VERSION_NAME", "1.0.2")
 
     class Config:
         # smart_khata_backend/.env, whatever folder the server is started from
