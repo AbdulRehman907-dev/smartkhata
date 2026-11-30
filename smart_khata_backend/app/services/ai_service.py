@@ -1,6 +1,7 @@
 import os
 import re
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, List, Tuple
 from app.services.inventory_service import get_products, adjust_stock
 from app.services.customer_service import get_customers, record_customer_payment
@@ -396,6 +397,25 @@ MUTATING_INTENTS = {"supplier_payment", "add_expense", "record_payment", "add_cu
                     "add_stock", "mark_attendance", "pay_salary", "create_order"}
 
 
+_DIGIT_MULTIPLIERS = [
+    # Speech-to-text writes "پانچ سو" as "5 سو" or even "5 س"; "5 hazar" likewise.
+    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:سو|س|sau|so)(?![^\W\d_])", re.IGNORECASE), 100),
+    (re.compile(r"(\d+(?:\.\d+)?)\s*(?:ہزار|hazar|hazaar|hazār)(?![^\W\d_])", re.IGNORECASE), 1000),
+]
+
+
+def _expand_digit_multipliers(text: str) -> str:
+    """'5 س کے چاول' -> '500 کے چاول'; '2 hazar' -> '2000'."""
+    for pattern, mult in _DIGIT_MULTIPLIERS:
+        text = pattern.sub(lambda m: f"{float(m.group(1)) * mult:g}", text)
+    return text
+
+
+# "Ali ka record / hisaab / statement do": show that customer's khata.
+_STATEMENT_WORDS = ["ریکارڈ", "record", "statement", "اسٹیٹمنٹ", "سٹیٹمنٹ", "hisaab", "hisab", "حساب",
+                    "کھاتہ دکھاؤ", "کھاتا دکھاؤ", "khata dikhao", "khata dikhaao", "تفصیل", "detail"]
+
+
 async def classify_and_execute_intent(
     text: str,
     context: Optional[Dict[str, Any]] = None,
@@ -413,7 +433,7 @@ async def classify_and_execute_intent(
     - WhatsApp direct reminder link generation
     - Automatic Urdu Nastaliq / Roman Urdu / English entity resolution
     """
-    raw_text = text.strip()
+    raw_text = _expand_digit_multipliers(text.strip())
     text_lower = raw_text.lower()
 
     # Multi-turn conversation context handling
@@ -508,6 +528,10 @@ async def classify_and_execute_intent(
     low_confidence = confidence < CONFIDENCE_THRESHOLD
     if low_confidence:
         predicted = "unknown"
+    # A named customer plus "record / hisaab / statement" is a khata lookup (read-only).
+    wants_statement = bool(matched_customer) and _matches_any(text_lower, _STATEMENT_WORDS)
+    if wants_statement and predicted in ("unknown", "check_balance"):
+        predicted, low_confidence = "check_balance", False
 
     intent = "unknown"
     entities: Dict[str, Any] = {}
@@ -730,6 +754,15 @@ async def classify_and_execute_intent(
             bal = matched_customer.get("balance_due", 0)
             entities = {"person": matched_customer["name"], "balance": bal}
             reply = f"{matched_customer['name']} کا کل بقایہ Rs. {bal:.0f} ہے۔"
+            if wants_statement:
+                from app.services.customer_service import get_customer_statement
+                month = datetime.now(timezone(timedelta(hours=5))).strftime("%Y-%m")
+                st = await get_customer_statement(matched_customer["id"], month)
+                t = st["totals"]
+                entities.update({"customer_id": matched_customer["id"], "statement_month": month})
+                reply += (f" اس مہینے: خریداری Rs. {t['purchases']:.0f}، ادھار Rs. {t['debit']:.0f}، "
+                          f"وصولی Rs. {t['payments']:.0f}۔ ({st['month_label']}: purchases Rs. {t['purchases']:.0f}, "
+                          f"on credit Rs. {t['debit']:.0f}, paid Rs. {t['payments']:.0f})")
         else:
             # A negative balance is an advance the shop owes back (UC-04), not negative
             # udhaar, so it is reported separately (same rule as the dashboard).
@@ -918,7 +951,6 @@ async def classify_and_execute_intent(
                 else "present"
             )
             entities = {"person": emp_to_mark["name"], "status": status, "employee_id": emp_to_mark.get("id")}
-            from datetime import datetime, timezone
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             needs_confirmation = True
             confirm_message = f"{emp_to_mark['name']} کی آج کی حاضری '{status.upper()}' درج کریں؟"

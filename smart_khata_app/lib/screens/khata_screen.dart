@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../models/customer.dart';
 import '../core/database_helper.dart';
+import '../core/statement_helper.dart';
 
 class KhataScreen extends StatefulWidget {
   const KhataScreen({super.key});
@@ -399,18 +399,18 @@ class _KhataScreenState extends State<KhataScreen> {
               },
             ),
 
-            // Action 2: Send WhatsApp Bill
+            // Action 2: Monthly statement PDF (replaces the WhatsApp text bill)
             ListTile(
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(8)),
-                child: const Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF2E7D32), size: 22),
+                child: const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF2E7D32), size: 22),
               ),
-              title: Text('Send WhatsApp Bill / واٹس ایپ پر بل بھیجیں', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
-              subtitle: Text('Send instant reminder statement directly on WhatsApp', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+              title: Text('Monthly Statement (PDF) / ماہانہ اسٹیٹمنٹ', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('Products bought, credit and payments for a month — share on WhatsApp', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
               onTap: () {
                 Navigator.pop(ctx);
-                _sendWhatsAppBill(customer);
+                StatementHelper.shareMonthlyStatement(context, customerId: customer.id, customerName: customer.name);
               },
             ),
 
@@ -421,8 +421,8 @@ class _KhataScreenState extends State<KhataScreen> {
                 decoration: BoxDecoration(color: AppConstants.creamBg, borderRadius: BorderRadius.circular(8)),
                 child: const Icon(Icons.history_edu_outlined, color: AppConstants.charcoal, size: 22),
               ),
-              title: Text('Khata Statement / کھاتہ ہسٹری', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
-              subtitle: Text('View all credit sales and payments for this account', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
+              title: Text('Transaction History / کھاتہ ہسٹری', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
+              subtitle: Text('All credit sales and payments on screen', style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted)),
               onTap: () {
                 Navigator.pop(ctx);
                 _showTransactionHistoryModal(customer);
@@ -593,41 +593,6 @@ class _KhataScreenState extends State<KhataScreen> {
         },
       ),
     );
-  }
-
-  // ── Send WhatsApp Bill ─────────────────────────────────────────────────────
-  void _sendWhatsAppBill(Customer customer) async {
-    String phone = customer.phone.replaceAll(RegExp(r'\D'), '');
-    if (phone.startsWith('0')) {
-      phone = '92${phone.substring(1)}';
-    } else if (!phone.startsWith('92')) {
-      phone = '92$phone';
-    }
-
-    final message = '''*Smart Khata — کھاتہ بل*
-محترم ${customer.name} صاحب،
-آپ کے کھاتے کا موجودہ بقایہ: *Rs. ${customer.balanceDue.toStringAsFixed(0)}* ہے۔
-برائے مہربانی بقایا رقم کی ادائیگی فرما کر شکریہ کا موقع دیں۔
-_اسمارٹ کھاتہ AI اسٹور مینجمنٹ_''';
-
-    final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}');
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open WhatsApp on this device'), backgroundColor: AppConstants.alertRed),
-          );
-        }
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not launch WhatsApp'), backgroundColor: AppConstants.alertRed),
-        );
-      }
-    }
   }
 
   // ── Delete Customer Confirmation ──────────────────────────────────────────

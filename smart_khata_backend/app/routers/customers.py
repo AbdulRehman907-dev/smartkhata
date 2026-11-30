@@ -4,7 +4,7 @@ from app.models.schemas import CustomerCreate, CustomerUpdate, CustomerResponse,
 from app.auth.dependencies import require_owner, require_employee_or_owner
 from app.services.customer_service import (
     create_customer, get_customers, get_customer_by_id, update_customer, delete_customer,
-    record_customer_payment, get_customer_transaction_history
+    record_customer_payment, get_customer_transaction_history, get_customer_statement
 )
 
 router = APIRouter(prefix="/api/customers", tags=["Customers & Khata"])
@@ -69,6 +69,20 @@ async def add_customer_payment(
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/{customer_id}/statement")
+async def get_statement(
+    customer_id: str,
+    month: str,
+    current_user: dict = Depends(require_owner)
+):
+    """Monthly khata statement, e.g. /api/customers/{id}/statement?month=2026-11"""
+    try:
+        return await get_customer_statement(customer_id, month)
+    except ValueError as ve:
+        code = 404 if "not found" in str(ve) else 400
+        raise HTTPException(status_code=code, detail=str(ve))
+
 
 @router.get("/{customer_id}/history")
 async def get_customer_history(

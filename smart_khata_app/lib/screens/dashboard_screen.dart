@@ -351,8 +351,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final count = _metrics?['order_count'];
       if (count != null && count > 0) return count as int;
     }
-    final list = _getOrdersForPeriod();
-    return list.isNotEmpty ? list.length : (_recentOrders.length);
+    // Orders in the chosen period only (it used to fall back to all recent orders,
+    // showing "3 Today orders" next to PKR 0 revenue).
+    return _getOrdersForPeriod().length;
   }
 
   /// Today's revenue against yesterday's, from the loaded orders. Null when there is
@@ -1407,7 +1408,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                    // 3. Low Stock Items Alert Banner Card (Interactive)
+                    // 3. Low Stock Items Alert Banner Card (Interactive). Only when something is
+                    //    low: "Stock healthy" is already on the Total Products card.
+                    if (lowStockCount > 0) ...[
                     InkWell(
                       onTap: () => _navigateTo(const InventoryScreen(initialFilterIndex: 1)),
                       borderRadius: BorderRadius.circular(16),
@@ -1482,6 +1485,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
+                    ],
 
                     // 4. Quick Action Floating Row
                     Row(

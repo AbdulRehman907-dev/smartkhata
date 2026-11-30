@@ -8,6 +8,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/receipt_helper.dart';
+import '../core/statement_helper.dart';
 import '../core/constants.dart';
 
 // ---------------------------------------------------------------------------
@@ -1029,6 +1030,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     final phoneUrl = _responseResult?['phone_url'] as String?;
     final ents = _responseResult?['entities'];
     final billOrderId = (ents is Map ? ents['order_id'] : null)?.toString();
+    final statementCustomerId =
+        (ents is Map && ents['statement_month'] != null ? ents['customer_id'] : null)?.toString();
 
     return Container(
       width: double.infinity,
@@ -1101,6 +1104,25 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
                 ),
               ),
             ],
+            // "Ali ka record do": share that customer's monthly statement as PDF
+            if (statementCustomerId != null && statementCustomerId.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                onPressed: () => StatementHelper.shareMonthlyStatement(
+                  context,
+                  customerId: statementCustomerId,
+                  customerName: (ents is Map ? ents['person'] : null)?.toString() ?? 'Customer',
+                  month: (ents as Map)['statement_month']?.toString(),
+                ),
+                icon: const Icon(Icons.picture_as_pdf, color: Colors.white, size: 18),
+                label: Text('ماہانہ اسٹیٹمنٹ PDF (Statement)', style: GoogleFonts.inter(fontWeight: FontWeight.bold, color: Colors.white)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppConstants.deepEmerald,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
             // "Send the last bill" (generate_bill): open or share the invoice
             if (billOrderId != null && billOrderId.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -1141,7 +1163,9 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
                 spacing: 8,
                 runSpacing: 6,
                 children: (_responseResult!['entities'] as Map).entries.map((e) {
-                  if (e.key == 'whatsapp_url' || e.key == 'phone_url') return const SizedBox.shrink();
+                  if (const {'whatsapp_url', 'phone_url', 'customer_id', 'statement_month'}.contains(e.key)) {
+                    return const SizedBox.shrink();
+                  }
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(

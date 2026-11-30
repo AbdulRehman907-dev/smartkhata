@@ -21,11 +21,11 @@ POSSIBLE_APK_PATHS = [
 
 class AppVersionResponse(BaseModel):
     app_name: str = "Smart Khata"
-    current_version: str = "1.0.2"
+    current_version: str = "1.0.3"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "نیا ورژن دستیاب ہے! وائس کمانڈ کی درستگی، پاس ورڈ دکھانے کا بٹن اور سرور سے بہتر رابطہ۔"
-    release_notes_en: str = "Voice command fixes, show/hide password on login, and a more reliable connection when the server is waking up."
+    release_notes_ur: str = "نیا ورژن! رسید اب PDF میں، کسٹمر کی ماہانہ اسٹیٹمنٹ (PDF)، اور وائس کمانڈ کی درستگی۔"
+    release_notes_en: str = "Receipts are shared as PDF, monthly customer statement (PDF) with products, credit and payments, and voice fixes."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="نیا ورژن دستیاب ہے! وائس کمانڈ کی درستگی، پاس ورڈ دکھانے کا بٹن اور سرور سے بہتر رابطہ۔",
-        release_notes_en="Voice command fixes, show/hide password on login, and a more reliable connection when the server is waking up.",
+        release_notes_ur="نیا ورژن! رسید اب PDF میں، کسٹمر کی ماہانہ اسٹیٹمنٹ (PDF)، اور وائس کمانڈ کی درستگی۔",
+        release_notes_en="Receipts are shared as PDF, monthly customer statement (PDF) with products, credit and payments, and voice fixes.",
         file_size_mb=size_mb,
         is_critical=False
     )

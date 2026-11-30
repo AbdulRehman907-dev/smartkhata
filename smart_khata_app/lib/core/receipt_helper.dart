@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -5,8 +7,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'constants.dart';
+import 'pdf_helper.dart';
 
 class ReceiptHelper {
   /// "Invoice #12" once the server has assigned a number, otherwise the local id.
@@ -60,11 +62,11 @@ class ReceiptHelper {
     } else {
       for (final it in items) {
         final name = it['product_name'] ?? 'Item';
-        final qty = it['quantity'] ?? 1;
+        final qty = (it['quantity'] ?? 1) as num;
         final price = (it['unit_price'] ?? 0).toDouble();
         final lineTot = (it['line_total'] ?? (qty * price)).toDouble();
         buf.writeln('• $name');
-        buf.writeln('  $qty x PKR ${formatMoney(price)} = *PKR ${formatMoney(lineTot)}*');
+        buf.writeln('  ${PdfHelper.qty(qty)} x PKR ${formatMoney(price)} = *PKR ${formatMoney(lineTot)}*');
       }
     }
 
@@ -84,33 +86,26 @@ class ReceiptHelper {
     return buf.toString();
   }
 
-  /// Shares receipt directly via WhatsApp or System Share sheet
+  /// Shares the receipt as a PDF file through the share sheet (WhatsApp, email, ...).
+  /// Falls back to the text receipt only if the PDF cannot be made.
   static Future<void> shareReceipt(BuildContext context, Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) async {
-    final text = buildReceiptText(order, storeName: storeName);
-    final phone = order['customer_phone']?.toString().trim();
-
-    if (phone != null && phone.isNotEmpty) {
-      // Clean phone number for international format (e.g. 03001234567 -> 923001234567)
-      String cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
-      if (cleanPhone.startsWith('0')) {
-        cleanPhone = '92${cleanPhone.substring(1)}';
-      }
-      final whatsappUrl = Uri.parse('whatsapp://send?phone=$cleanPhone&text=${Uri.encodeComponent(text)}');
-      try {
-        if (await canLaunchUrl(whatsappUrl)) {
-          await launchUrl(whatsappUrl);
-          return;
-        }
-      } catch (_) {}
+    try {
+      final bytes = await buildReceiptPdf(order, storeName: storeName);
+      await PdfHelper.share(bytes, 'Receipt_${label(order)}.pdf');
+    } catch (_) {
+      await Share.share(buildReceiptText(order, storeName: storeName), subject: 'Smart Khata Receipt - ${label(order)}');
     }
-
-    // Fallback to standard native Share sheet
-    await Share.share(text, subject: 'Smart Khata Receipt - ${label(order)}');
   }
 
   /// Prints 80mm thermal receipt using Android/Web print manager
   static Future<void> printReceiptPdf(Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) async {
-    final doc = pw.Document();
+    final bytes = await buildReceiptPdf(order, storeName: storeName);
+    await Printing.layoutPdf(onLayout: (PdfPageFormat format) async => bytes, name: 'Receipt_${label(order)}.pdf');
+  }
+
+  /// 80 mm receipt as PDF bytes (used for both printing and sharing).
+  static Future<Uint8List> buildReceiptPdf(Map<String, dynamic> order, {String storeName = 'Smart Khata Kiryana'}) async {
+    final doc = pw.Document(theme: await PdfHelper.theme());
 
     final orderId = label(order);
     final customerName = order['customer_name'] ?? 'Walk-in Customer';
@@ -155,7 +150,7 @@ class ReceiptHelper {
               else
                 ...items.map((it) {
                   final name = it['product_name'] ?? 'Item';
-                  final qty = it['quantity'] ?? 1;
+                  final qty = (it['quantity'] ?? 1) as num;
                   final price = (it['unit_price'] ?? 0).toDouble();
                   final lineTot = (it['line_total'] ?? (qty * price)).toDouble();
                   return pw.Padding(
@@ -164,7 +159,7 @@ class ReceiptHelper {
                       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                       children: [
                         pw.Expanded(child: pw.Text(name, style: const pw.TextStyle(fontSize: 8))),
-                        pw.Text('$qty x ${formatMoney(price)}', style: const pw.TextStyle(fontSize: 8)),
+                        pw.Text('${PdfHelper.qty(qty)} x ${formatMoney(price)}', style: const pw.TextStyle(fontSize: 8)),
                         pw.SizedBox(width: 8),
                         pw.Text(formatMoney(lineTot), style: const pw.TextStyle(fontSize: 8)),
                       ],
@@ -205,17 +200,14 @@ class ReceiptHelper {
               pw.SizedBox(height: 8),
               pw.Divider(thickness: 0.5),
               pw.Text('Thank you for shopping with us!', style: const pw.TextStyle(fontSize: 9)),
-              pw.Text('اسمارٹ کھاتہ ایپ', style: const pw.TextStyle(fontSize: 8)),
+              pw.Text('Smart Khata', style: const pw.TextStyle(fontSize: 8)),
             ],
           );
         },
       ),
     );
 
-    await Printing.layoutPdf(
-      onLayout: (PdfPageFormat format) async => doc.save(),
-      name: 'Receipt_$orderId.pdf',
-    );
+    return doc.save();
   }
 
   /// Interactive Modal Thermal Receipt Dialog with Print and Share buttons
@@ -397,8 +389,8 @@ class ReceiptHelper {
                         onPressed: () {
                           shareReceipt(context, order, storeName: storeName);
                         },
-                        icon: const Icon(Icons.share, size: 16, color: Colors.white),
-                        label: Text('واٹس ایپ (Share)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
+                        icon: const Icon(Icons.picture_as_pdf, size: 16, color: Colors.white),
+                        label: Text('PDF بھیجیں (Share)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF25D366), // WhatsApp Green
                           padding: const EdgeInsets.symmetric(vertical: 12),
