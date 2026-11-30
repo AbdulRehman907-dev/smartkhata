@@ -14,11 +14,8 @@ router = APIRouter(tags=["OTA App Updates"])
 POSSIBLE_APK_PATHS = [
     # 1. Latest Flutter release build (produced by: flutter build apk --release)
     Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk",
-    # 2. Flutter debug build fallback
-    Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk" / "app-debug.apk",
-    # 3. Pre-compiled release APK in repo root /release/ folder (SmartKhata_v1.0.0.apk)
-    Path(__file__).resolve().parent.parent.parent.parent / "release" / "SmartKhata_v1.0.0.apk",
-    # 4. Static folder fallback for server-only deployments
+    # 2. APK committed for the cloud server (version set by APP_VERSION_CODE / APP_VERSION_NAME).
+    #    Old or debug APKs are never offered: they would be labelled with the new version.
     Path(__file__).resolve().parent.parent / "static" / "smart_khata.apk",
 ]
 

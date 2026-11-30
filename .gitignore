@@ -21,6 +21,7 @@ __pycache__/
 *$py.class
 *.so
 .Python
+# local shortcut (symlink) to smart_khata_backend/app
 /app
 build/
 develop-eggs/
@@ -64,7 +65,6 @@ pip-delete-this-directory.txt
 .packages
 .pub-cache/
 .pub/
-build/
 ephemeral/
 android-inputs.gen
 ios/Pods/
@@ -93,6 +93,8 @@ Thumbs.db
 .agent/
 release/
 *.apk
+# The APK the cloud server hands out for in-app updates
+!smart_khata_backend/app/static/smart_khata.apk
 
 # Local secrets created by the app or tools
 .smart_khata_dev_secret
@@ -122,3 +124,6 @@ coverage.xml
 # Claude Code local settings (shared settings stay in .claude/settings.json)
 .claude/settings.local.json
 CLAUDE.local.md
+
+# Personal reports and notes kept out of the repository
+Smart_Khata_Session_Report.docx

@@ -1,7 +1,6 @@
 {
   "include": [
-    "smart_khata_backend",
-    "direct_test.py"
+    "smart_khata_backend"
   ],
   "extraPaths": [
     "smart_khata_backend"
