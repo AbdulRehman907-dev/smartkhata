@@ -191,12 +191,16 @@ async def test_full_application_lifecycle():
             ota_ver = await ac.get("/api/app/version")
             assert ota_ver.status_code == 200
             ver_info = ota_ver.json()
-            assert ver_info["version_code"] >= 1
-            print(f"✅ 17. OTA Version Metadata: App v{ver_info['current_version']} (Build {ver_info['version_code']}, File: {ver_info['file_size_mb']} MB)")
-
             ota_dl = await ac.head("/api/app/download")
-            assert ota_dl.status_code == 200, f"OTA Download failed: {ota_dl.status_code}"
-            print("✅ 18. OTA APK Distribution: Verified (Pre-compiled APK is live and downloadable)")
+            if ver_info["version_code"] == 0:
+                # No APK on this server (e.g. CI): no update is offered and nothing downloads
+                assert ota_dl.status_code == 404, f"Expected 404 without an APK: {ota_dl.status_code}"
+                print("✅ 17-18. OTA: no APK on this server, so no update is offered")
+            else:
+                assert ver_info["version_code"] >= 1 and ver_info["sha256"]
+                print(f"✅ 17. OTA Version Metadata: App v{ver_info['current_version']} (Build {ver_info['version_code']}, File: {ver_info['file_size_mb']} MB)")
+                assert ota_dl.status_code == 200, f"OTA Download failed: {ota_dl.status_code}"
+                print("✅ 18. OTA APK Distribution: Verified (Pre-compiled APK is live and downloadable)")
 
             print("="*70)
             print("🎉 ALL 18 COMMERCIAL WORKFLOWS PASSED WITH 100% SUCCESS!")
