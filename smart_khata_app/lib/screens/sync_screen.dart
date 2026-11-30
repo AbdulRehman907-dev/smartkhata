@@ -374,7 +374,7 @@ class _SyncScreenState extends State<SyncScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _syncMessage = 'Restore failed: ${e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '')}';
+        _syncMessage = 'Restore failed: ${e.toString().replaceAll(RegExp(r'\w*Exception: '), '')}';
         _isSyncing = false;
       });
     }

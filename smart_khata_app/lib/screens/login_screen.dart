@@ -14,6 +14,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _isRegisterMode = false;
+  bool _showPassword = false;
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   
@@ -57,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+        _errorMessage = e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
       });
     } finally {
       if (mounted) {
@@ -115,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+        _errorMessage = e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
       });
     } finally {
       if (mounted) {
@@ -391,11 +392,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 6),
                 TextField(
                   controller: _passwordController,
-                  obscureText: true,
+                  obscureText: !_showPassword,
                   style: GoogleFonts.inter(color: AppConstants.charcoal, fontSize: 15),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: '••••••••',
-                    prefixIcon: Icon(Icons.lock_outline, color: AppConstants.textMuted, size: 20),
+                    prefixIcon: const Icon(Icons.lock_outline, color: AppConstants.textMuted, size: 20),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: AppConstants.textMuted,
+                        size: 20,
+                      ),
+                      tooltip: _showPassword ? 'Hide password' : 'Show password',
+                      onPressed: () => setState(() => _showPassword = !_showPassword),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 24),

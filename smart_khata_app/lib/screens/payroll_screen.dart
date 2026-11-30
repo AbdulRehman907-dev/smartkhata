@@ -35,7 +35,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
     ));
   }
 
-  String _err(Object e) => e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+  String _err(Object e) => e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
 
   Future<void> _loadExisting() async {
     setState(() => _isLoading = true);

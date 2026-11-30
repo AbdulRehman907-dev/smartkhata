@@ -51,10 +51,17 @@ class ApiClient {
     if (!urls.contains(AppConstants.baseUrl)) {
       urls.add(AppConstants.baseUrl);
     }
+    final primary = urls.first;
     for (final fallback in ['http://127.0.0.1:8000/api', 'http://10.0.2.2:8000/api', 'http://192.168.100.12:8000/api']) {
       if (!urls.contains(fallback)) {
         urls.add(fallback);
       }
+    }
+    // Try the main server once more at the end: a free cloud server that was asleep
+    // takes ~50-60 s to wake, longer than one request timeout. With no internet the
+    // retry fails at once, so offline sales are not delayed.
+    if (primary.startsWith('https://')) {
+      urls.add(primary);
     }
     return urls;
   }

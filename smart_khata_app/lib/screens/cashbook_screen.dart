@@ -41,7 +41,7 @@ class _CashbookScreenState extends State<CashbookScreen> {
     _load();
   }
 
-  String _err(Object e) => e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+  String _err(Object e) => e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
 
   void _snack(String msg, {bool error = false}) {
     if (!mounted) return;

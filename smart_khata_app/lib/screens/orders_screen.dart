@@ -417,7 +417,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       await DatabaseHelper.instance.queueRecord('pending_returns', body['client_id'] as String, jsonEncode(body));
       msg = 'Return saved offline — will sync when online';
     } catch (e) {
-      msg = e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '');
+      msg = e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
       error = true;
     }
     if (!mounted) return;
