@@ -60,7 +60,7 @@ async def test_no_update_offered_without_an_apk(client: AsyncClient, monkeypatch
     from app.routers import app_update as upd
     monkeypatch.setattr(upd, "get_apk_file_and_size", lambda: (None, 0.0))
     data = (await client.get("/api/app/version")).json()
-    assert data["version_code"] <= 1  # the app ships as versionCode 1 (pubspec 1.0.0+1)
+    assert data["version_code"] == 0  # no APK: never offer an update
     assert (await client.get("/api/app/download")).status_code == 404
 
 
