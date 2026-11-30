@@ -110,15 +110,16 @@ _MODIFIERS = {"saarhe": 0.5, "sarhe": 0.5, "ساڑھے": 0.5, "sawa": 0.25, "س�
 
 def _spoken_numbers(text: str) -> List[float]:
     """All amounts spoken in words or digits, e.g. 'ek hazar paanch sau' -> [1500.0]."""
-    tokens = re.findall(r"[\d.]+|[\w\u0600-\u06FF]+", text.lower())
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text.lower())  # "1,500" -> "1500"
+    tokens = re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", t)
     values: List[float] = []
     total, current, in_run, pending = 0.0, 0.0, False, 0.0
 
     def close():
-        nonlocal total, current, in_run
+        nonlocal total, current, in_run, pending
         if in_run and (total + current) > 0:
             values.append(total + current)
-        total, current, in_run = 0.0, 0.0, False
+        total, current, in_run, pending = 0.0, 0.0, False, 0.0
 
     for i, tok in enumerate(tokens):
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
@@ -129,7 +130,9 @@ def _spoken_numbers(text: str) -> List[float]:
             if tok in ("so",) and not in_run:
                 close()
                 continue
-            value = (current if current else 1.0) * _MULTIPLIERS[tok]
+            # "sawa sau" = 125, "pone hazar" = 750: a pending fraction applies to the multiplier
+            value = ((current if current else 1.0) + pending) * _MULTIPLIERS[tok]
+            pending = 0.0
             if _MULTIPLIERS[tok] >= 1000:
                 total += value
                 current = 0.0
@@ -192,11 +195,11 @@ def _best_name_match(text: str, records: List[Dict[str, Any]]) -> Optional[Dict[
         name = (r.get("name") or "").lower()
         if not name:
             continue
-        if name in tl:
+        if re.search(rf"(?<![\w\u0600-\u06FF]){re.escape(name)}(?![\w\u0600-\u06FF])", tl):
             score = 100 + len(name)
         else:
             toks = [w for w in re.findall(r"[\w\u0600-\u06FF]+", name) if len(w) >= 3]
-            score = sum(1 for w in toks if re.search(rf"(?<![\w\u0600-\u06FF]){re.escape(w)}", tl))
+            score = sum(1 for w in toks if re.search(rf"(?<![\w\u0600-\u06FF]){re.escape(w)}(?![\w\u0600-\u06FF])", tl))
         if score > best_score:
             best, best_score = r, score
     return best
@@ -204,7 +207,7 @@ def _best_name_match(text: str, records: List[Dict[str, Any]]) -> Optional[Dict[
 
 def _extract_amount(text: str) -> float:
     """Money amount in a command (digits or spoken Urdu numbers). 0 when none is spoken."""
-    t = text.lower()
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text.lower())  # "1,500" -> "1500"
 
     # 1. Explicit money pattern like "500 روپے", "500 rs", "500 rupay"
     money_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:rupay|rupees|rupaye|rs|روپے|روپیہ|روپیے)", t)
@@ -220,7 +223,7 @@ def _extract_amount(text: str) -> float:
 
 def _extract_quantity_from_segment(segment: str) -> float:
     """Extract quantity from a specific product clause, prioritizing unit-associated numbers."""
-    s = segment.lower()
+    s = re.sub(r"\b03\d{2}[-\s]?\d{7}\b", " ", segment.lower())  # a phone number is never a quantity
     if re.search(r"(?:\b|\s|^)(?:آدھا|ادھا|aadha|adhaa|half)(?:\b|\s|$)", s):
         return 0.5
     if re.search(r"(?:\b|\s|^)(?:پاؤ|پاو|paao|paav|quarter)(?:\b|\s|$)", s):
@@ -230,10 +233,7 @@ def _extract_quantity_from_segment(segment: str) -> float:
         return (nums[0] if nums else 1.0) * 50.0  # 1 bori = 50 kg
 
     # 1. Check for explicit unit pattern like "8 kilo", "اٹھ کلو", "8 kg", "2 litre"
-    unit_match = re.search(
-        r"(\d+(?:\.\d+)?|ایک|دو|تین|چار|پانچ|چھ|سات|آٹھ|اٹھ|نو|دس|گیارہ|بارہ|پندرہ|بیس|پچاس|aath|ath|do|teen|chaar|paanch)\s*(?:kilo|kg|کلو|کیلو|litre|لیٹر|liter|گرام|gram|پیکٹ|packet|دانہ|piece|درجن|dozen)",
-        s
-    )
+    unit_match = _UNIT_QTY.search(s)
     if unit_match:
         qty_str = unit_match.group(1).strip()
         if qty_str in _URDU_NUM_WORDS:
@@ -243,8 +243,12 @@ def _extract_quantity_from_segment(segment: str) -> float:
         except ValueError:
             pass
 
-    # 2. Digits that are NOT money amounts
-    non_money_nums = re.findall(r"(\d+(?:\.\d+)?)(?!\s*(?:rupay|rupees|rs|روپے|روپیہ|روپیے|کی|کا|دیے|دیا))", s)
+    # 2. Digits that are NOT money amounts. (?![\d.]) stops the regex from backing off
+    #    to "40" in "400 کی", which would slip past the money check.
+    non_money_nums = re.findall(
+        r"(\d+(?:\.\d+)?)(?![\d.])(?!\s*(?:rupay|rupees|rupaye|rs|روپے|روپیہ|روپیے|کی|کا|کے|دیے|دیا|ki|ka|ke)(?![\w؀-ۿ]))",
+        s,
+    )
     if non_money_nums:
         return float(non_money_nums[0])
 
@@ -256,8 +260,34 @@ def _extract_quantity_from_segment(segment: str) -> float:
                 if not re.search(rf"{re.escape(word)}\s*(?:rupay|rupees|rs|روپے|روپیہ)", s):
                     return val
 
-    nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", s)]
-    return nums[0] if nums else 1.0
+    # Only money amounts are left ("400 کی چینی"): the quantity comes from the amount
+    # and the price (see _rupee_worth), so default to one unit here.
+    return 1.0
+
+
+# "8 kilo", "اٹھ کلو", "2 litre": a number tied to a unit is always a quantity.
+_NUM_WORD_ALT = "|".join(sorted((re.escape(w) for w, v in _URDU_NUM_WORDS.items() if " " not in w and v <= 100),
+                                key=len, reverse=True))
+_UNIT_QTY = re.compile(
+    rf"(?<![\w\u0600-\u06FF])(\d+(?:\.\d+)?|{_NUM_WORD_ALT})\s*(?:kilo|kg|کلو|کیلو|litre|لیٹر|liter|گرام|gram|پیکٹ|packet|دانہ|piece|درجن|dozen)"
+)
+# "400 کی چینی", "400 rupay ki cheeni": goods worth a money amount.
+_WORTH = re.compile(
+    r"(\d+(?:\.\d+)?)(?![\d.])\s*(?:rupay|rupees|rupaye|rs|روپے|روپیہ|روپیے)?\s*(?:کی|کا|کے|ki|ka|ke)(?![\w؀-ۿ])"
+)
+
+
+def _rupee_worth(segment: str) -> float:
+    """Money value in 'Rs. X worth of <product>' phrasing; 0 when a unit quantity is spoken."""
+    s = segment.lower()
+    if _UNIT_QTY.search(s):
+        return 0.0
+    m = _WORTH.search(s)
+    return float(m.group(1)) if m else 0.0
+
+
+def _fmt_qty(qty: float) -> str:
+    return f"{round(qty, 2):g}"
 
 
 def _match_single_product(segment: str, products: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -701,9 +731,14 @@ async def classify_and_execute_intent(
             entities = {"person": matched_customer["name"], "balance": bal}
             reply = f"{matched_customer['name']} کا کل بقایہ Rs. {bal:.0f} ہے۔"
         else:
-            total = sum(c.get("balance_due", 0.0) for c in customers)
-            entities = {"total_pending": total}
+            # A negative balance is an advance the shop owes back (UC-04), not negative
+            # udhaar, so it is reported separately (same rule as the dashboard).
+            total = sum(max(0.0, c.get("balance_due", 0.0)) for c in customers)
+            advance = sum(max(0.0, -c.get("balance_due", 0.0)) for c in customers)
+            entities = {"total_pending": total, "total_advance": advance}
             reply = f"تمام کسٹمرز کا مجموعی بقایہ Rs. {total:.0f} ہے۔"
+            if advance > 0:
+                reply += f" (ایڈوانس جمع: Rs. {advance:.0f})"
 
     # ──────────────────────────────────────────────────────────────────────
     # 9. ADD_CUSTOMER (Voice Customer Onboarding)
@@ -937,7 +972,7 @@ async def classify_and_execute_intent(
     elif predicted == "create_order":
         intent = "create_order"
 
-        is_credit = _matches_any(text_lower, ["udhaar", "udhar", "credit", "khata", "khatay", "ادھار", "کھاتہ", "کھاتے", "کھاتے میں"])
+        is_credit = _matches_any(text_lower, ["udhaar", "udhar", "credit", "khata", "khatay", "khate", "khatey", "ادھار", "کھاتہ", "کھاتے", "کھاتا"])
         sale_method = "credit" if is_credit else payment_method
 
         if multi_line_items:
@@ -945,13 +980,17 @@ async def classify_and_execute_intent(
             item_descriptions = []
             calculated_total = 0.0
 
+            worth = _rupee_worth(raw_text) if len(multi_line_items) == 1 else 0.0
             for prod, qty in multi_line_items:
-                order_line_items.append(OrderLineItem(product_id=prod["id"], quantity=qty))
                 price = prod.get("selling_price") or prod.get("sale_price") or 0.0
+                if worth > 0 and price > 0:
+                    # "400 کی چینی" = sugar worth Rs. 400 → quantity = amount / price
+                    qty = round(worth / price, 2)
+                order_line_items.append(OrderLineItem(product_id=prod["id"], quantity=qty))
                 line_total = price * qty
                 calculated_total += line_total
                 unit_str = prod.get("unit", "kg")
-                item_descriptions.append(f"{qty:.1f} {unit_str} {prod['name']}")
+                item_descriptions.append(f"{_fmt_qty(qty)} {unit_str} {prod['name']}")
 
             # Discount extraction
             discount = 0.0
@@ -994,7 +1033,7 @@ async def classify_and_execute_intent(
                         amount_paid_now=0.0 if is_credit else final_total,
                         customer_id=matched_customer["id"] if matched_customer else None,
                         client_id=f"voice_{action_id}" if action_id else None
-                    ), created_by=(user or {}).get("_id"))
+                    ), created_by=(user or {}).get("_id"), allow_over_limit=(user or {}).get("role") == "owner")
                     items_str = ', '.join(item_descriptions)
                     cust_info = f" ({matched_customer['name']} کے کھاتے میں درج)" if matched_customer and is_credit else ""
                     reply = f"✅ فروخت کا آرڈر مکمل ہوا{cust_info}! آئٹمز: {items_str}۔ کل بل: Rs. {final_total:.0f}{disc_text}۔"

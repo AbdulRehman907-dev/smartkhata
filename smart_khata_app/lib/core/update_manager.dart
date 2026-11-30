@@ -12,6 +12,15 @@ import 'constants.dart';
 
 class AppUpdateManager {
   static Future<void> checkForUpdate(BuildContext context, {bool showNoUpdateMessage = false}) async {
+    // APK updates are for the Android app; the web build would offer one on every start.
+    if (kIsWeb) {
+      if (showNoUpdateMessage) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('اپ ڈیٹ صرف اینڈرائیڈ ایپ کے لیے ہے۔ (Updates are for the Android app.)'),
+        ));
+      }
+      return;
+    }
     try {
       final client = ApiClient();
       final data = await client.get('/app/version');
@@ -179,7 +188,8 @@ class AppUpdateManager {
           ElevatedButton.icon(
             onPressed: () async {
               Navigator.of(ctx).pop();
-              String base = AppConstants.baseUrl;
+              // Same server that sent the version and checksum (custom URL or fallback).
+              String base = ApiClient.lastWorkingBase ?? AppConstants.baseUrl;
               if (base.endsWith('/api')) {
                 base = base.substring(0, base.length - 4);
               } else if (base.endsWith('/api/')) {

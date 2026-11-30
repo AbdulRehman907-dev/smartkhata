@@ -355,19 +355,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return list.isNotEmpty ? list.length : (_recentOrders.length);
   }
 
-  String _getPeriodGrowth() {
-    final rev = _getPeriodRevenue();
-    if (rev <= 0) return '0%';
-    if (_selectedPeriod == 'Today') return '▲ 18.5%';
-    if (_selectedPeriod == 'This Week') return '▲ 24.0%';
-    if (_selectedPeriod == 'This Month') return '▲ 31.2%';
-    return '▲ 45.8%';
+  /// Today's revenue against yesterday's, from the loaded orders. Null when there is
+  /// nothing real to compare (no sales yesterday, or a period other than Today).
+  double? _getPeriodGrowth() {
+    if (_selectedPeriod != 'Today') return null;
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
+    double yRev = 0.0;
+    for (final o in _recentOrders) {
+      final dt = DateTime.tryParse(o['created_at']?.toString() ?? '')?.toLocal();
+      if (dt != null && dt.year == yesterday.year && dt.month == yesterday.month && dt.day == yesterday.day) {
+        yRev += (o['total_amount'] ?? 0.0).toDouble();
+      }
+    }
+    if (yRev <= 0) return null;
+    return (_getPeriodRevenue() - yRev) / yRev * 100;
   }
 
   double _getProfitMargin() {
     final rev = _getPeriodRevenue();
     final prof = _getPeriodProfit();
-    if (rev <= 0) return 12.0;
+    if (rev <= 0) return 0.0;
     return (prof / rev * 100).clamp(0.0, 100.0);
   }
 
@@ -1110,9 +1118,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     final revenue = _getPeriodRevenue();
     final profit = _getPeriodProfit();
-    final cashCollected = (_metrics?['cash_collected'] ?? 1740.0).toDouble();
+    final cashCollected = (_metrics?['cash_collected'] ?? 0.0).toDouble();
+    final growth = _getPeriodGrowth();
     final orderCount = _getPeriodOrderCount();
-    final totalProducts = _totalProducts > 0 ? _totalProducts : 5;
+    final totalProducts = _totalProducts;
     final lowStockCount = _lowStockCount;
 
     return Scaffold(
@@ -1313,7 +1322,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              Row(
+                              if (growth != null) Row(
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1323,9 +1332,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.arrow_drop_up, color: Color(0xFF6EE7B7), size: 18),
+                                        Icon(growth >= 0 ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                                            color: const Color(0xFF6EE7B7), size: 18),
                                         Text(
-                                          _getPeriodGrowth(),
+                                          '${growth.abs().toStringAsFixed(1)}%',
                                           style: GoogleFonts.inter(
                                             color: const Color(0xFF6EE7B7),
                                             fontSize: 12,
@@ -1337,7 +1347,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    _selectedPeriod == 'Today' ? 'vs yesterday' : 'trend for $_selectedPeriod',
+                                    'vs yesterday',
                                     style: GoogleFonts.inter(
                                       color: Colors.white70,
                                       fontSize: 12,
@@ -1379,7 +1389,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 _buildDashboardCard(
                                   title: 'Cash',
                                   value: _hideFinancials ? 'PKR ••••••' : 'PKR ${_formatMoney(cashCollected)}',
-                                  subText: 'Cash sales (نقد فروخت)',
+                                  // Cash sales plus khata payments received today
+                                  subText: 'Cash received (نقد وصولی)',
                                   icon: Icons.account_balance_wallet_outlined,
                                   onTap: () => _showWalletBreakdown(context),
                                 ),

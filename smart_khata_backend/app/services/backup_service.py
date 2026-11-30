@@ -11,13 +11,35 @@ COLLECTIONS = ["products", "suppliers", "customers", "orders", "employees", "att
                "payroll_runs", "leave_requests", "wallet_transfers"]
 
 
-def _checksum(backup: Dict[str, Any]) -> str:
-    """SHA-256 over the shop id, version and records, so edited files are rejected (FR-12)."""
-    body = {k: backup.get(k, []) for k in COLLECTIONS}
+def _whole_floats_as_ints(value: Any) -> Any:
+    """320.0 -> 320, so a file re-encoded by the web app (which writes 320) still verifies."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, list):
+        return [_whole_floats_as_ints(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _whole_floats_as_ints(v) for k, v in value.items()}
+    return value
+
+
+def _checksum(backup: Dict[str, Any], whole_floats_as_ints: bool = True) -> str:
+    """SHA-256 over the shop id, version and records, so edited files are rejected (FR-12).
+
+    Only the collections present in the file are hashed, so backups made before
+    collections were added (7 of them) still verify; new exports contain all of them.
+    """
+    body = {k: backup[k] for k in COLLECTIONS if k in backup}
     body["shop_id"] = backup.get("shop_id")
     body["version"] = backup.get("version")
+    if whole_floats_as_ints:
+        body = _whole_floats_as_ints(body)
     canonical = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _checksum_ok(backup: Dict[str, Any]) -> bool:
+    # Files exported before the whole-number rule used the raw json.dumps form.
+    return backup["checksum"] in (_checksum(backup), _checksum(backup, whole_floats_as_ints=False))
 
 
 async def generate_full_backup() -> Dict[str, Any]:
@@ -41,7 +63,7 @@ async def restore_from_backup(backup_data: Dict[str, Any]) -> Dict[str, Any]:
     if backup_data.get("shop_id") and backup_data.get("shop_id") != shop_id:
         raise ValueError("This backup belongs to another shop.")
     if "checksum" in backup_data:
-        if backup_data["checksum"] != _checksum(backup_data):
+        if not _checksum_ok(backup_data):
             raise ValueError("Checksum mismatch: the backup file is damaged or was edited.")
     elif backup_data.get("version") not in (None, "1.0"):
         raise ValueError("Backup file has no checksum.")

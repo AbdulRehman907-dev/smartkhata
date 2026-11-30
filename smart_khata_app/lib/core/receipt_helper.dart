@@ -14,6 +14,7 @@ class ReceiptHelper {
     final inv = order['invoice_no'];
     if (inv != null && '$inv'.isNotEmpty) return 'Invoice #$inv';
     final id = (order['id'] ?? 'PENDING').toString();
+    if (id.startsWith('PENDING-')) return id; // offline receipt: keep its number
     return id.length > 12 ? '#${id.substring(0, 8)}' : id;
   }
 

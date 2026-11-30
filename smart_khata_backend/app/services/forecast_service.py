@@ -92,7 +92,8 @@ async def generate_demand_forecast() -> Dict[str, Any]:
                 predicted = avg_daily * HORIZON_DAYS
             needs = (stock - predicted) <= threshold
 
-        reorder = max(0, math.ceil(predicted + threshold - stock)) if needs else 0
+        # A flagged product always gets something to order (at the boundary the formula gives 0)
+        reorder = max(1, math.ceil(predicted + threshold - stock)) if needs else 0
         per_day = predicted / HORIZON_DAYS
         days_left = round(stock / per_day, 1) if per_day > 0 else None
 

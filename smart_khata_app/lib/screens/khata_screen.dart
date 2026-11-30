@@ -256,12 +256,16 @@ class _KhataScreenState extends State<KhataScreen> {
                               try {
                                 final client = ApiClient();
                                 final typeClean = matchedTypeOption.split(' (')[0].toLowerCase();
+                                // Send the limit only when one was typed: a customer loaded from the
+                                // offline cache has no limit stored, and 0 would erase the real one.
+                                final limitText = creditLimitController.text.trim().replaceAll(',', '');
+                                final creditLimit = double.tryParse(limitText);
                                 final payload = {
                                   'name': name,
                                   'phone': phone,
                                   'address': address,
                                   'type': typeClean,
-                                  'credit_limit': double.tryParse(creditLimitController.text.trim()) ?? 0.0,
+                                  if (creditLimit != null) 'credit_limit': creditLimit,
                                   if (!isEditing) 'opening_balance': openingBal,
                                 };
 

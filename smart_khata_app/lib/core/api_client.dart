@@ -5,7 +5,18 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
 
+/// The server answered and refused the request (4xx: validation, stock, credit
+/// limit, permissions). Retrying or queueing it offline will not help.
+class ApiRefused extends HttpException {
+  final int statusCode;
+  const ApiRefused(super.message, this.statusCode);
+}
+
 class ApiClient {
+  /// Base URL of the server that answered the last request, so follow-up downloads
+  /// (APK update) go to the same server that sent the checksum.
+  static String? lastWorkingBase;
+
   // ── Token helper ──────────────────────────────────────────────────────────
   Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -60,11 +71,14 @@ class ApiClient {
         final res = await http
             .get(Uri.parse('$base$endpoint'), headers: headers)
             .timeout(_requestTimeout);
+        lastWorkingBase = base;
         return _handleResponse(res);
       } on SocketException catch (_) {
         continue;
       } on TimeoutException catch (_) {
         continue;
+      } on http.ClientException catch (_) {
+        continue; // connection dropped (not a SocketException on every platform)
       } on HttpException catch (e) {
         if (e.message.contains('502') || e.message.contains('503') || e.message.contains('504')) {
           continue;
@@ -92,11 +106,14 @@ class ApiClient {
               body: jsonEncode(body),
             )
             .timeout(_requestTimeout);
+        lastWorkingBase = base;
         return _handleResponse(res);
       } on SocketException catch (_) {
         continue;
       } on TimeoutException catch (_) {
         continue;
+      } on http.ClientException catch (_) {
+        continue; // connection dropped (not a SocketException on every platform)
       } on HttpException catch (e) {
         if (e.message.contains('502') || e.message.contains('503') || e.message.contains('504')) {
           continue;
@@ -123,11 +140,14 @@ class ApiClient {
               body: jsonEncode(body),
             )
             .timeout(_requestTimeout);
+        lastWorkingBase = base;
         return _handleResponse(res);
       } on SocketException catch (_) {
         continue;
       } on TimeoutException catch (_) {
         continue;
+      } on http.ClientException catch (_) {
+        continue; // connection dropped (not a SocketException on every platform)
       } on HttpException catch (e) {
         if (e.message.contains('502') || e.message.contains('503') || e.message.contains('504')) {
           continue;
@@ -150,11 +170,14 @@ class ApiClient {
         final res = await http
             .delete(Uri.parse('$base$endpoint'), headers: headers)
             .timeout(_requestTimeout);
+        lastWorkingBase = base;
         return _handleResponse(res);
       } on SocketException catch (_) {
         continue;
       } on TimeoutException catch (_) {
         continue;
+      } on http.ClientException catch (_) {
+        continue; // connection dropped (not a SocketException on every platform)
       } on HttpException catch (e) {
         if (e.message.contains('502') || e.message.contains('503') || e.message.contains('504')) {
           continue;
@@ -213,13 +236,21 @@ class ApiClient {
     if (response.statusCode == 401) {
       SharedPreferences.getInstance().then((p) => p.remove(AppConstants.tokenKey));
     }
-    final body = jsonDecode(response.body);
+    dynamic body;
+    try {
+      body = response.body.isEmpty ? null : jsonDecode(response.body);
+    } on FormatException {
+      body = null; // e.g. an HTML 502 page from the hosting proxy
+    }
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
     }
     final detail = (body is Map && body.containsKey('detail'))
         ? body['detail']
         : 'Server Error (${response.statusCode})';
-    throw HttpException(detail.toString());
+    if (response.statusCode >= 400 && response.statusCode < 500) {
+      throw ApiRefused(detail.toString(), response.statusCode);
+    }
+    throw HttpException('${response.statusCode}: $detail');
   }
 }

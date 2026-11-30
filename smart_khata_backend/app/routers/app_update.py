@@ -6,6 +6,8 @@ from typing import Optional
 import hashlib
 from pydantic import BaseModel
 
+from app.config import settings
+
 router = APIRouter(tags=["OTA App Updates"])
 
 # Candidate APK locations (searched in priority order — first match wins)
@@ -59,10 +61,14 @@ def get_apk_file_and_size():
 async def get_app_version():
     """Returns the latest available mobile app version metadata for OTA checks."""
     apk_path, size_mb = get_apk_file_and_size()
+    has_apk = bool(apk_path and apk_path.exists())
+    # Announce a version only when its APK can be downloaded; otherwise every phone
+    # is offered an update that ends in "Download failed (HTTP 404)". Set
+    # APP_VERSION_CODE / APP_VERSION_NAME to match pubspec.yaml when you ship an APK.
     return AppVersionResponse(
-        sha256=apk_sha256(apk_path) if apk_path and apk_path.exists() else None,
-        current_version="1.0.1",
-        version_code=2,
+        sha256=apk_sha256(apk_path) if has_apk else None,
+        current_version=settings.APP_VERSION_NAME if has_apk else "0",
+        version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
         release_notes_ur="نیا ورژن دستیاب ہے! وائس کمانڈ میں نئی خصوصیات شامل کی گئی ہیں اور مائیک کا وقت درست کیا گیا ہے۔",
         release_notes_en="New version with 17 Voice AI features, automatic mic silence turn-off, and customer khata enhancements.",

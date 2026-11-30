@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -47,7 +46,7 @@ class _PosScreenState extends State<PosScreen> {
     return _availableProducts.where((p) {
       final name = p.name.toLowerCase();
       final urdu = (p.urduName ?? '').toLowerCase();
-      final cat = (p.category ?? '').toLowerCase();
+      final cat = p.category.toLowerCase();
       final id = p.id.toLowerCase();
       return name.contains(query) || urdu.contains(query) || cat.contains(query) || id.contains(query);
     }).toList();
@@ -290,19 +289,19 @@ class _PosScreenState extends State<PosScreen> {
       });
       _showReceiptDialog(saved);
       _loadData();
-    } on SocketException {
-      await _queueOffline(clientId, payload);
-    } on TimeoutException {
-      await _queueOffline(clientId, payload);
-    } catch (e) {
+    } on ApiRefused catch (e) {
       // The server refused the sale (e.g. not enough stock, credit limit):
       // nothing was saved, so do not queue it or show a receipt.
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('⚠️ ${e.toString().replaceAll('HttpException: ', '').replaceAll('Exception: ', '')}'),
+        content: Text('⚠️ ${e.message}'),
         backgroundColor: AppConstants.alertRed,
       ));
+    } catch (_) {
+      // No connection, timeout, dropped connection or a server/proxy error: keep the
+      // sale on the phone with the same client_id, so a later sync cannot duplicate it.
+      await _queueOffline(clientId, payload);
     }
   }
 

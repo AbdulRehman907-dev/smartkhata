@@ -70,6 +70,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
   // When the server asks for a missing detail (ASK_AMOUNT / ASK_NAME), the next
   // answer is added to the original command, e.g. 'Ali ne paise diye' + 'teen sau'.
   String? _followUpBase;
+  String? _followUpKind;
   bool _awaitingConfirmation = false;
 
   /// Conversational Multi-Turn Context (persisted between turns)
@@ -312,8 +313,22 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     }
   }
 
-  bool _matchesAny(String text, List<String> keywords) =>
-      keywords.any((k) => text.contains(k));
+  /// Whole-word match, so "no" does not fire inside "note" and "karo" not inside "mat karo".
+  bool _hasPhrase(String text, List<String> phrases) {
+    final padded = ' ${text.replaceAll(RegExp(r'[\s،۔.,!?؟]+'), ' ').trim()} ';
+    return phrases.any((p) => padded.contains(' $p '));
+  }
+
+  /// A short reply that can answer the pending question; anything else is a new command.
+  bool _looksLikeFollowUpAnswer(String text) {
+    final words = text.trim().split(RegExp(r'\s+'));
+    if (words.length > 4) return false;
+    if (_followUpKind == 'ASK_AMOUNT') {
+      return RegExp(r'[0-9۰-۹]').hasMatch(text) ||
+          _hasPhrase(text.toLowerCase(), ['sau', 'hazar', 'hazaar', 'سو', 'ہزار', 'لاکھ', 'lakh']);
+    }
+    return true;
+  }
 
   // ── Send / Process Command ────────────────────────────────────────────────
   Future<void> _sendTextCommand([String? overrideText]) async {
@@ -324,14 +339,17 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
     // Hands-free voice confirmation check
     if (_awaitingConfirmation && _pendingConfirmation != null) {
-      final isConfirm = _matchesAny(lower, ['haan', 'ji haan', 'yes', 'theek hai', 'record karo', 'karo', 'confirm', 'ہاں', 'جی ہاں', 'ریکارڈ کرو', 'ٹھیک ہے', 'کرو', 'کر دو']);
-      final isCancel = _matchesAny(lower, ['nahi', 'no', 'cancel', 'mansookh', 'roko', 'mitao', 'نہیں', 'منسوخ', 'روکو', 'منسوخ کرو']);
+      // Cancel wins: "cancel karo" / "منسوخ کرو" / "mat karo" must never confirm.
+      final isCancel = _hasPhrase(lower, ['nahi', 'nahin', 'no', 'cancel', 'mansookh', 'roko', 'mitao', 'mat',
+          'نہیں', 'نہ', 'منسوخ', 'روکو', 'مت']);
+      final isConfirm = _hasPhrase(lower, ['haan', 'han', 'ji haan', 'yes', 'theek hai', 'record karo', 'confirm',
+          'ہاں', 'جی ہاں', 'ریکارڈ کرو', 'ٹھیک ہے', 'کر دو']);
 
-      if (isConfirm) {
-        _confirmAction();
-        return;
-      } else if (isCancel) {
+      if (isCancel) {
         _cancelAction();
+        return;
+      } else if (isConfirm) {
+        _confirmAction();
         return;
       }
     }
@@ -343,8 +361,11 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       _promptController.text = text;
     });
 
-    final sendText = _followUpBase != null ? '${_followUpBase!} $text' : text;
+    // Join the reply to the question it answers only when it looks like an answer;
+    // "2 kilo chawal becho" after "kitne paise?" is a new command, not an amount.
+    final sendText = _followUpBase != null && _looksLikeFollowUpAnswer(text) ? '${_followUpBase!} $text' : text;
     _followUpBase = null;
+    _followUpKind = null;
 
     Map<String, dynamic> res;
     try {
@@ -371,6 +392,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     final followUp = res['follow_up_prompt'];
     if (followUp == 'ASK_AMOUNT' || followUp == 'ASK_NAME') {
       _followUpBase = sendText;
+      _followUpKind = followUp as String;
     }
 
     // Handle intents that need confirmation before executing
@@ -427,6 +449,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       _pendingConfirmation = null;
       _isProcessing = false;
       _conversationContext = null;
+      _followUpBase = null;
+      _followUpKind = null;
     });
     _speakResponse('منسوخ کر دیا گیا۔');
   }

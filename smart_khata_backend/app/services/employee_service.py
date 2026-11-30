@@ -80,6 +80,14 @@ async def _with_leave_balance(e: Dict[str, Any]) -> Dict[str, Any]:
     e["remaining_sick_leaves"] = max(0, s_quota - used_s)
     return e
 
+def _salary_of(e: Dict[str, Any]) -> float:
+    """Salary as stored; 0 is a real salary (unpaid helper). The default only applies when it is missing."""
+    for key in ("salary_rate", "monthly_salary"):
+        if e.get(key) is not None:
+            return float(e[key])
+    return 20000.0
+
+
 async def get_employees(active_only: bool = False) -> List[Dict[str, Any]]:
     db = get_database()
     query = {"active": True} if active_only else {}
@@ -89,7 +97,7 @@ async def get_employees(active_only: bool = False) -> List[Dict[str, Any]]:
         e["id"] = str(e.get("_id", e.get("id", "")))
         e["role_title"] = e.get("role_title") or e.get("role") or "Helper"
         e["salary_type"] = e.get("salary_type") or "monthly"
-        e["salary_rate"] = float(e.get("salary_rate") or e.get("monthly_salary") or 20000.0)
+        e["salary_rate"] = _salary_of(e)
         e["updated_at"] = str(e.get("updated_at") or utc_now_iso())
         await _with_leave_balance(e)
     return employees
@@ -103,7 +111,7 @@ async def get_employee_by_id(employee_id: str) -> Optional[Dict[str, Any]]:
         doc["id"] = str(doc.get("_id", doc.get("id", "")))
         doc["role_title"] = doc.get("role_title") or doc.get("role") or "Helper"
         doc["salary_type"] = doc.get("salary_type") or "monthly"
-        doc["salary_rate"] = float(doc.get("salary_rate") or doc.get("monthly_salary") or 20000.0)
+        doc["salary_rate"] = _salary_of(doc)
         doc["updated_at"] = str(doc.get("updated_at") or utc_now_iso())
         await _with_leave_balance(doc)
     return doc
@@ -382,9 +390,13 @@ async def disable_employee_login(employee_id: str) -> Optional[Dict[str, Any]]:
     emp = await get_database()["employees"].find_one({"_id": employee_id})
     if not emp:
         return None
+    # A login is linked by employees.user_account_id or (seeded/older logins) by users.employee_id.
+    users = get_raw_database()["users"]
     if emp.get("user_account_id"):
-        await get_raw_database()["users"].update_one(
+        await users.update_one(
             {"_id": emp["user_account_id"], "shop_id": get_current_shop()}, {"$set": {"is_active": False}})
+    await users.update_many(
+        {"employee_id": employee_id, "shop_id": get_current_shop()}, {"$set": {"is_active": False}})
     return await _with_username(await get_employee_by_id(employee_id))
 
 

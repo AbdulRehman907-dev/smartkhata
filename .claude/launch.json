@@ -4,7 +4,7 @@
     {
       "name": "backend",
       "runtimeExecutable": "py",
-      "runtimeArgs": ["-3.13", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "runtimeArgs": ["-3.13", "-m", "uvicorn", "app.main:app", "--app-dir", "smart_khata_backend", "--host", "127.0.0.1", "--port", "8000"],
       "cwd": "smart_khata_backend",
       "port": 8000,
       "url": "http://127.0.0.1:8000"
@@ -12,7 +12,7 @@
     {
       "name": "backend-memory",
       "runtimeExecutable": "py",
-      "runtimeArgs": ["-3.13", "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "runtimeArgs": ["-3.13", "-m", "uvicorn", "app.main:app", "--app-dir", "smart_khata_backend", "--host", "127.0.0.1", "--port", "8000"],
       "cwd": "smart_khata_backend",
       "env": { "MONGO_URI": "mongodb://localhost:27017" },
       "port": 8000,

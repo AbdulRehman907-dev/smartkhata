@@ -60,6 +60,17 @@ TEMPLATES = {
         ("mix", "{customer} ka order {qty} {unit} {product} {payment_type}"),
         ("mix", "{qty} {unit} {product} ka sale order bana do"),
         ("mix", "new order {customer} ke liye {qty} {unit} {product}"),
+        # Goods asked for by money value ("400 ki cheeni") — heard on a real phone test
+        ("rur", "{customer} ko {amount} ki {product} {payment_type} do"),
+        ("rur", "{customer} ko {amount} rupay ki {product} de do"),
+        ("rur", "{amount} rupay ka {product} {payment_type} pe do"),
+        ("rur", "{amount} ki {product} becho"),
+        ("ur", "{customer} کو {amount} کی {product} {payment_type} دو"),
+        ("ur", "{customer} کو {amount} روپے کی {product} دے دو"),
+        ("ur", "{amount} روپے کا {product} بیچو"),
+        ("en", "sell {product} worth {amount} rupees to {customer}"),
+        ("pa", "{customer} nu {amount} di {product} {payment_type} de deyo"),
+        ("mix", "{customer} ke liye {amount} rupees ka {product} {payment_type}"),
     ],
 
     # ── check_balance: "Ali ka hisaab dikhao" (customer) ────────────────────

@@ -358,6 +358,7 @@ class FinancialReportResponse(BaseModel):
     gross_profit: float
     total_expenses: float
     net_profit: float
+    total_returns: float = 0.0
     wallet_balances: Dict[str, float]
 
 # Restock Forecast

@@ -32,8 +32,8 @@ ones. Every language style is represented in the test set.
 
 Current results (`data/cross_validation.json`, 5 splits, unseen patterns):
 
-- Accuracy **87.3% ± 2.6%**, macro-F1 **86.6% ± 2.6%**
-- 88.8% of commands are above the 0.60 threshold, and **93.6%** of those are correct
+- Accuracy **89.4% ± 1.9%**, macro-F1 **89.0% ± 2.0%** (Urdu script 94.4%)
+- 86.4% of commands are above the 0.60 threshold, and **95.8%** of those are correct
 - Prediction time ≈ 2 ms per command; model size ≈ 0.5 MB (runs on Render's free tier)
 
 On sentences close to the training patterns accuracy is close to 100%; the
