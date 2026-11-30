@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants.dart';
 import 'screens/login_screen.dart';
@@ -10,7 +11,16 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   final token = prefs.getString(AppConstants.tokenKey);
 
+  _wakeServer(prefs.getString(AppConstants.customServerUrlKey));
   runApp(SmartKhataApp(isLoggedIn: token != null && token.isNotEmpty));
+}
+
+/// Fire-and-forget request so a sleeping free cloud server starts waking up while
+/// the app opens and the user types, instead of on their first real action.
+void _wakeServer(String? customUrl) {
+  final api = (customUrl != null && customUrl.trim().isNotEmpty) ? customUrl.trim() : AppConstants.baseUrl;
+  final root = api.replaceFirst(RegExp(r'/api/?$'), '/');
+  http.get(Uri.parse(root)).timeout(const Duration(seconds: 90)).then((_) {}, onError: (_) {});
 }
 
 class SmartKhataApp extends StatelessWidget {

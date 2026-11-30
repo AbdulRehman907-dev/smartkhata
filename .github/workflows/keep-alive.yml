@@ -1,0 +1,28 @@
+# Keeps the free Render server awake so the app never waits ~1 minute for it to start.
+# Render's free plan sleeps after 15 minutes without requests; this pings it every
+# 10 minutes. Free: public repos have unlimited Actions minutes, and one service
+# running all month (~744 h) fits in Render's 750 free hours.
+# Note: GitHub pauses scheduled workflows after 60 days with no commits; re-enable
+# it from the Actions tab (or push any commit) if that happens.
+name: Keep server awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ping Smart Khata API
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 https://smartkhata-api-fyp.onrender.com/) || code=000
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 15
+          done
+          echo "Server did not answer with 200"
+          exit 1
