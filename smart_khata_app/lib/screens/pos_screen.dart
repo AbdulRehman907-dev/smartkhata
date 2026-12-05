@@ -8,6 +8,7 @@ import '../models/product.dart';
 import '../models/customer.dart';
 import '../core/database_helper.dart';
 import '../core/receipt_helper.dart';
+import '../core/stock_rules.dart';
 
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
@@ -238,6 +239,18 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
 
+    // Stock may have changed since the item went into the cart (another sale, a refresh):
+    // say so here rather than queue a sale offline that the server will refuse.
+    for (final prod in _availableProducts) {
+      final problem = stockShortfall(prod, _cartQuantities[prod.id] ?? 0.0);
+      if (problem != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('⚠️ $problem. Lower the quantity.'), backgroundColor: AppConstants.alertRed),
+        );
+        return;
+      }
+    }
+
     setState(() => _isSubmitting = true);
 
     final lineItems = <Map<String, dynamic>>[];
@@ -397,8 +410,11 @@ class _PosScreenState extends State<PosScreen> {
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
-                              'Rs. ${prod.sellingPrice} | Stock: ${prod.currentStock} ${prod.unit}',
-                              style: const TextStyle(color: AppConstants.textMuted, fontSize: 13),
+                              isOutOfStock(prod)
+                                  ? 'Rs. ${prod.sellingPrice} | Out of stock'
+                                  : 'Rs. ${prod.sellingPrice} | Stock: ${prod.currentStock} ${prod.unit}',
+                              style: TextStyle(
+                                  color: isOutOfStock(prod) ? AppConstants.alertRed : AppConstants.textMuted, fontSize: 13),
                             ),
                           ),
                           trailing: Row(
@@ -423,8 +439,21 @@ class _PosScreenState extends State<PosScreen> {
                                   child: Text('${qtyInCart.toInt()}', style: const TextStyle(color: AppConstants.charcoal, fontWeight: FontWeight.bold, fontSize: 16)),
                                 ),
                               IconButton(
-                                icon: const Icon(Icons.add_circle, color: AppConstants.deepEmerald, size: 28),
+                                icon: Icon(Icons.add_circle,
+                                    color: canAddOne(qtyInCart, prod.currentStock) ? AppConstants.deepEmerald : AppConstants.textMuted,
+                                    size: 28),
+                                tooltip: canAddOne(qtyInCart, prod.currentStock) ? 'Add one' : 'No more in stock',
                                 onPressed: () {
+                                  // Never more in the cart than the stock on hand (it would only fail at Complete Sale).
+                                  if (!canAddOne(qtyInCart, prod.currentStock)) {
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(SnackBar(
+                                        content: Text('⚠️ ${stockShortfall(prod, qtyInCart + 1)}'),
+                                        backgroundColor: AppConstants.alertRed,
+                                      ));
+                                    return;
+                                  }
                                   setState(() {
                                     _cartQuantities[prod.id] = qtyInCart + 1;
                                   });

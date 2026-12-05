@@ -1,5 +1,6 @@
 from typing import List, Optional, Any, Union, Dict
-from pydantic import BaseModel, Field
+import json
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime, timezone
 
 def utc_now_iso():
@@ -297,6 +298,10 @@ class EmployeePayrollLine(BaseModel):
     off_days: Optional[float] = 0
     unmarked_days: Optional[int] = 0
     deductions: Optional[float] = 0
+    # Each salary is marked paid on its own (UC-07), from the Payroll screen or by voice (pay_salary).
+    paid: bool = False
+    paid_at: Optional[str] = None
+    paid_wallet: Optional[str] = None
 
 class PayrollRunResponse(BaseModel):
     id: str
@@ -392,8 +397,15 @@ class ForecastResponse(BaseModel):
 
 # AI Voice Intent
 class VoiceIntentRequest(BaseModel):
-    text: str
+    text: str = Field(..., max_length=1000)  # a spoken command is a sentence or two
     context: Optional[dict] = None
+
+    @field_validator("context")
+    @classmethod
+    def _small_context(cls, v):
+        if v is not None and len(json.dumps(v, default=str)) > 2000:
+            raise ValueError("context is too large")
+        return v
 
 class VoiceIntentResponse(BaseModel):
     intent: str
@@ -408,6 +420,7 @@ class VoiceIntentResponse(BaseModel):
     action_token: Optional[str] = None
     refused: Optional[bool] = False
     confidence: Optional[float] = None # classifier confidence; below 0.60 the user is asked to repeat
+    ok: Optional[bool] = None  # True: answered, ready to confirm, or saved; False: refused, unclear, not found or a question
 
 class VoiceConfirmRequest(BaseModel):
     action_token: str

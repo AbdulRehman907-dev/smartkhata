@@ -7,7 +7,7 @@ from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse, VoiceCon
 from app.auth.dependencies import require_employee_or_owner, require_owner
 from app.auth.security import create_access_token, decode_access_token
 from app.database import get_database, run_transaction
-from app.services.ai_service import classify_and_execute_intent, transcribe_audio_file
+from app.services.ai_service import VoiceActionChanged, classify_and_execute_intent, transcribe_audio_file
 
 router = APIRouter(prefix="/api/ai", tags=["AI Voice Command Interface"])
 
@@ -26,13 +26,23 @@ async def _log_if_unsure(text: str, result: dict, user: dict) -> None:
             pass  # logging must never break a voice command
 
 CONFIRM_WINDOW_SECONDS = 60
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # a voice command is a few seconds of audio
+
+
+def _response(result: dict) -> VoiceIntentResponse:
+    """The engine's result without its internal fields (the signed plan, the 'done' flag)."""
+    result.pop("plan", None)
+    result.pop("done", None)
+    return VoiceIntentResponse(**result)
 
 
 def _with_action_token(result: dict, text: str, context: dict | None, user: dict) -> dict:
     """Attaches a signed, 60-second action token to a command that changes data.
 
     Nothing has been written yet: the change is only executed when the client
-    sends this token back to /api/ai/confirm (SRS 2.3, FR-05, UC-05).
+    sends this token back to /api/ai/confirm (SRS 2.3, FR-05, UC-05). The token
+    carries the plan the user was shown (customer, amounts, lines); the
+    confirmation is carried out only if the command still gives that plan.
     """
     if result.get("needs_confirmation") and not result.get("refused"):
         result["action_token"] = create_access_token(
@@ -43,6 +53,7 @@ def _with_action_token(result: dict, text: str, context: dict | None, user: dict
                 "intent": result["intent"],
                 "text": text,
                 "context": context or {},
+                "plan": result.get("plan"),
                 "jti": str(uuid.uuid4()),
             },
             expires_delta=timedelta(seconds=CONFIRM_WINDOW_SECONDS),
@@ -57,7 +68,7 @@ async def process_text_intent(
 ):
     result = await classify_and_execute_intent(payload.text, payload.context, user=current_user, execute=False)
     await _log_if_unsure(payload.text, result, current_user)
-    return VoiceIntentResponse(**_with_action_token(result, payload.text, payload.context, current_user))
+    return _response(_with_action_token(result, payload.text, payload.context, current_user))
 
 
 @router.post("/stt-intent", response_model=VoiceIntentResponse)
@@ -65,9 +76,12 @@ async def process_speech_intent(
     file: UploadFile = File(...),
     current_user: dict = Depends(require_employee_or_owner)
 ):
-    temp_path = os.path.join(tempfile.gettempdir(), f"voice_{uuid.uuid4().hex}_{os.path.basename(file.filename or 'audio')}")
+    data = await file.read(MAX_AUDIO_BYTES + 1)
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio is too large (limit 10 MB).")
+    temp_path = os.path.join(tempfile.gettempdir(), f"voice_{uuid.uuid4().hex}.audio")
     with open(temp_path, "wb") as f:
-        f.write(await file.read())
+        f.write(data)
     try:
         transcribed_text = transcribe_audio_file(temp_path)
     except Exception as e:
@@ -78,7 +92,7 @@ async def process_speech_intent(
 
     result = await classify_and_execute_intent(transcribed_text, user=current_user, execute=False)
     await _log_if_unsure(transcribed_text, result, current_user)
-    return VoiceIntentResponse(**_with_action_token(result, transcribed_text, None, current_user))
+    return _response(_with_action_token(result, transcribed_text, None, current_user))
 
 
 @router.post("/confirm", response_model=VoiceIntentResponse)
@@ -103,19 +117,25 @@ async def confirm_voice_action(
             "_id": jti, "intent": claims["intent"], "text": claims["text"],
             "user_id": current_user["_id"], "created_at": utc_now_iso(),
         })
-        result = await classify_and_execute_intent(
-            claims["text"], claims.get("context") or None, user=current_user, execute=True, action_id=jti
+        return await classify_and_execute_intent(
+            claims["text"], claims.get("context") or None, user=current_user, execute=True, action_id=jti,
+            expected_plan=claims.get("plan"), expected_intent=claims["intent"],
         )
-        if result.get("refused"):
-            raise HTTPException(status_code=403, detail=result["reply"])
-        if result["intent"] != claims["intent"]:
-            raise HTTPException(status_code=409, detail="The command could not be repeated safely. Please say it again.")
-        return result
 
-    # The confirmation is used up only if the action itself succeeds.
-    result = await run_transaction(_execute)
+    # Everything runs in one transaction: if the save fails, or the command no longer
+    # gives the plan that was confirmed, nothing is written and the token stays usable.
+    try:
+        result = await run_transaction(_execute)
+    except HTTPException:
+        raise
+    except VoiceActionChanged as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except (ValueError, LookupError) as e:
+        raise HTTPException(status_code=409, detail=f"Not saved: {e}")
     result["needs_confirmation"] = False
-    return VoiceIntentResponse(**result)
+    return _response(result)
 
 
 @router.get("/feedback")

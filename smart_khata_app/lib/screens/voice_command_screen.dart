@@ -10,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/receipt_helper.dart';
 import '../core/statement_helper.dart';
 import '../core/constants.dart';
+import '../core/voice_reply.dart';
 
 // ---------------------------------------------------------------------------
 // Data class for a single voice command history entry
@@ -43,7 +44,7 @@ class VoiceCommandScreen extends StatefulWidget {
 class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     with TickerProviderStateMixin {
   // ── Controllers ─────────────────────────────────────────────────────────
-  final _promptController = TextEditingController(text: 'چاول کا اسٹاک چیک کرو');
+  final _promptController = TextEditingController();
   late stt.SpeechToText _speech;
   late FlutterTts _flutterTts;
 
@@ -89,14 +90,6 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     _initAnimations();
     _initTts();
     _initSpeech();
-
-    // Seed a demo result so the screen doesn't look empty on first open
-    _responseResult = {
-      'intent': 'CHECK_STOCK',
-      'reply': 'باسمتی چاول (Super Kernal): 50.0 kg (✅ کافی اسٹاک)',
-      'entities': {'products': ['Basmati Rice (Super Kernal)']},
-      'status': 'In stock',
-    };
   }
 
   @override
@@ -314,44 +307,23 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     }
   }
 
-  /// Whole-word match, so "no" does not fire inside "note" and "karo" not inside "mat karo".
-  bool _hasPhrase(String text, List<String> phrases) {
-    final padded = ' ${text.replaceAll(RegExp(r'[\s،۔.,!?؟]+'), ' ').trim()} ';
-    return phrases.any((p) => padded.contains(' $p '));
-  }
-
-  /// A short reply that can answer the pending question; anything else is a new command.
-  bool _looksLikeFollowUpAnswer(String text) {
-    final words = text.trim().split(RegExp(r'\s+'));
-    if (words.length > 4) return false;
-    if (_followUpKind == 'ASK_AMOUNT') {
-      return RegExp(r'[0-9۰-۹]').hasMatch(text) ||
-          _hasPhrase(text.toLowerCase(), ['sau', 'hazar', 'hazaar', 'سو', 'ہزار', 'لاکھ', 'lakh']);
-    }
-    return true;
-  }
-
   // ── Send / Process Command ────────────────────────────────────────────────
   Future<void> _sendTextCommand([String? overrideText]) async {
     final text = (overrideText ?? _promptController.text).trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _isProcessing) return;
 
-    final lower = text.toLowerCase();
-
-    // Hands-free voice confirmation check
+    // Hands-free answer to "record this?": cancel wins, and only a short yes confirms.
+    // Anything else ("2 kilo chawal record karo") is a new command and drops the pending one.
     if (_awaitingConfirmation && _pendingConfirmation != null) {
-      // Cancel wins: "cancel karo" / "منسوخ کرو" / "mat karo" must never confirm.
-      final isCancel = _hasPhrase(lower, ['nahi', 'nahin', 'no', 'cancel', 'mansookh', 'roko', 'mitao', 'mat',
-          'نہیں', 'نہ', 'منسوخ', 'روکو', 'مت']);
-      final isConfirm = _hasPhrase(lower, ['haan', 'han', 'ji haan', 'yes', 'theek hai', 'record karo', 'confirm',
-          'ہاں', 'جی ہاں', 'ریکارڈ کرو', 'ٹھیک ہے', 'کر دو']);
-
-      if (isCancel) {
-        _cancelAction();
-        return;
-      } else if (isConfirm) {
-        _confirmAction();
-        return;
+      switch (classifyConfirmReply(text)) {
+        case ConfirmReply.cancel:
+          _cancelAction();
+          return;
+        case ConfirmReply.confirm:
+          _confirmAction();
+          return;
+        case ConfirmReply.newCommand:
+          break;
       }
     }
 
@@ -364,7 +336,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
     // Join the reply to the question it answers only when it looks like an answer;
     // "2 kilo chawal becho" after "kitne paise?" is a new command, not an amount.
-    final sendText = _followUpBase != null && _looksLikeFollowUpAnswer(text) ? '${_followUpBase!} $text' : text;
+    final sendText =
+        _followUpBase != null && looksLikeFollowUpAnswer(text, _followUpKind) ? '${_followUpBase!} $text' : text;
     _followUpBase = null;
     _followUpKind = null;
 
@@ -382,7 +355,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
         'intent': 'UNAVAILABLE',
         'reply': e is SocketException || e is TimeoutException
             ? 'وائس کمانڈ کے لیے انٹرنیٹ ضروری ہے۔ یہ کام ٹچ اسکرین سے کریں۔ (Voice needs a connection — please use the touch screen.)'
-            : '⚠️ ${e.toString().replaceFirst('Exception: ', '')}',
+            : '⚠️ ${voiceErrorText(e)}',
         'entities': {},
         'raw_text': text,
       };
@@ -416,13 +389,13 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     }
 
     // No confirmation needed — show result immediately
-    _finalizeResult(res, text);
+    _finalizeResult(res, sendText);
   }
 
   Future<void> _confirmAction() async {
     if (_pendingConfirmation == null) return;
     final pending = Map<String, dynamic>.from(_pendingConfirmation!);
-    final text = _promptController.text.trim();
+    final text = (pending['raw_text'] as String?) ?? _promptController.text.trim();
     setState(() {
       _awaitingConfirmation = false;
       _pendingConfirmation = null;
@@ -435,7 +408,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     } catch (e) {
       res = {
         'intent': 'NOT_SAVED',
-        'reply': '⚠️ کام محفوظ نہیں ہوا: ${e.toString().replaceFirst('Exception: ', '')}',
+        'reply': '⚠️ کام محفوظ نہیں ہوا: ${voiceErrorText(e)}',
         'entities': {},
         'raw_text': text,
       };
@@ -466,7 +439,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       intent: intent,
       reply: replyText,
       timestamp: DateTime.now(),
-      success: intent != 'UNKNOWN',
+      success: isSuccessfulResult(res),
     );
 
     setState(() {
@@ -1054,20 +1027,26 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
               ),
             )
           else if (_responseResult != null) ...[
-            // Intent badge
+            // Intent badge: green when it worked, red when it was refused, unclear or not saved
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppConstants.softGreenChip,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    (_responseResult!['intent'] ?? 'EXECUTED').toString().toUpperCase(),
-                    style: GoogleFonts.inter(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 11),
-                  ),
-                ),
+                Builder(builder: (_) {
+                  final ok = isSuccessfulResult(_responseResult!);
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: ok ? AppConstants.softGreenChip : AppConstants.softRedChip,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      (_responseResult!['intent'] ?? 'EXECUTED').toString().toUpperCase(),
+                      style: GoogleFonts.inter(
+                          color: ok ? AppConstants.deepEmerald : AppConstants.alertRed,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11),
+                    ),
+                  );
+                }),
               ],
             ),
             const SizedBox(height: 10),

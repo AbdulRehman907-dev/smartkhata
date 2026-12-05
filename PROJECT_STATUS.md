@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps`, pushed and kept equal to `main` (`main` is what Render deploys)
+Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). The work of 4–5 Dec is pushed; phones need APK build 6 for the screen changes.
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -28,7 +28,7 @@ Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps`, pushed and
   - File: `app/ml_models/intent_model.joblib`
   - Trained from `ml/intent_dataset/` on 19 intents.
   - 89.4% cross-validated accuracy (94% on Urdu script). It asks the user to repeat when it is less than 60% sure.
-- **Reading amounts, names and quantities:** rules in `app/services/ai_service.py`.
+- **Reading amounts, names and quantities:** rules in `app/services/ai_service.py`. The confirm token carries the exact plan shown to the user; if the data changed before confirming, nothing is saved (409).
 - **Restock forecast:** Linear Regression, a moving average, or a threshold rule, depending on how much sales history a product has (`app/services/forecast_service.py`).
 - **Speech-to-text and text-to-speech:** on the phone (`speech_to_text`, `flutter_tts`, Urdu `ur_PK`). No cloud AI is used.
 
@@ -37,8 +37,8 @@ Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps`, pushed and
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 111 backend tests and 8 Flutter tests pass. CI fails below 70% coverage of `app/services`.
-  - Acceptance suite: 97 of 97 checks pass (`scripts/acceptance_test.py --base http://127.0.0.1:8001`). Run it against an in-memory backend, not Atlas.
+  - 193 backend tests (90% coverage of `app/services`) and 29 Flutter tests pass (5 Dec 2026). CI fails below 70% coverage of `app/services`.
+  - Acceptance suite: 97 of 97 checks pass (rerun 5 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
 
@@ -60,11 +60,43 @@ Last updated: 30 Nov 2026 · Branch: `feat/voice-model-and-srs-gaps`, pushed and
 - 1.0.3: receipts shared as PDF; monthly customer statement PDF (`GET /api/customers/{id}/statement?month=YYYY-MM`: purchases by product, paid vs on khata, payments, running balance); voice reads "5 س" as 500 and "Ali ka record do" opens his statement; duplicate dashboard card and wrong "today orders" count fixed.
 - Build 5 (named 1.0.0): forgotten-password reset with a recovery code (shown at sign-up; menu → Recovery Code for existing users; login → Forgot password?); partner logins with full owner access (menu → Partners; the main owner cannot be removed); app wake-up ping. Checked in the web build against an in-memory backend.
 
+## Done on 4–5 Dec 2026
+- Voice system tested on purpose to break it: about 150 commands through the engine and the confirm step. Everything found is fixed with regression tests (`tests/test_voice_break_findings.py`, `smart_khata_app/test/voice_reply_test.dart`); the list is in `TEST_REPORT.md`, item 10.
+- `app/services/ai_service.py` rewritten:
+  - Reads numbers word by word, and amounts only where money is meant.
+  - Matches people on whole words or a full phone number, and asks when two fit.
+  - Converts units to the product's unit.
+  - Refuses "not", questions, promises, returns and money paid out.
+  - Signs the plan into the confirm token.
+- Every voice result now says `ok` (true or false).
+- Voice screen in the app:
+  - Opens empty.
+  - Only a short yes confirms; a new command never confirms the waiting one.
+  - Follow-up answers must look like an amount or a name.
+  - Red or green badge and history tick.
+  - Server error reason shown.
+- Phone findings (six screenshots), all fixed with tests (`TEST_REPORT.md`, item 11):
+  - Customers showed "Cleared PKR -750" for an advance. It now shows "Advance PKR 750", with due and advance totals in the header.
+  - "علوی کا خاطہ بتاؤ" gave the shop total. Misspelt khata words are known now, and names match across Urdu and Roman spellings by sound.
+  - Inventory showed "All (1)" with the low-stock filter on. Counts now come from the full list.
+  - "محمد علی کو … کیش سے دو" was read as a sale. Money given to a customer is explained and not saved; "cash se" only names the wallet.
+  - A 17,000 payment against 16,250 due became an advance without a word. Voice and the payment dialog now say how much becomes an advance.
+  - POS let 38 Desi Ghee be sold with 25 in stock. The + button stops at the stock.
+- Salary paid twice (voice, then Payroll). Decided from the documents (SRS Table 4.16 `pay_salary`, UC-07, FR-07, SDD): salary is paid only from a finalized payroll month.
+  - Voice "Bilal ki tankhwah cash se de do" pays Bilal's finalized payroll line at the payroll amount. Otherwise it explains and saves nothing: month not finalized, a different amount, already paid, or salary said as an expense.
+  - The Payroll screen pays one salary at a time or all that are left, never one already paid. A month with a paid salary cannot be reopened.
+  - New endpoint: `POST /api/payroll/{id}/lines/{employee_id}/pay`.
+- Checked in the web build against the in-memory backend: Customers, POS, Inventory, and Payroll (one salary paid by voice, the other from the screen).
+- The APK has not been rebuilt: phones keep the old screens until build 6.
+
 ## Still to do
-1. **Re-test on the phones** after updating to build 5: PDF receipt, monthly statement, voice ("500 کے چاول", "record do"), partners, recovery code, printer, offline sync.
+1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
 2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
+5. Release build 6 so phones get the new voice, Customers, Inventory, POS and Payroll screens. The server changes are on `main`, which Render deploys.
+6. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
+7. Optional: retrain the intent model with the phrasings it misses (`TEST_REPORT.md`, item 10).
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).

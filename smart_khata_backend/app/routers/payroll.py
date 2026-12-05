@@ -4,7 +4,7 @@ from app.models.schemas import PayrollRunRequest, PayrollRunResponse, PayrollPay
 from app.auth.dependencies import require_owner
 from app.services.payroll_service import (
     generate_payroll_run, mark_payroll_run_paid, get_payroll_runs,
-    finalize_payroll_run, reopen_payroll_run, PayrollStateError,
+    finalize_payroll_run, reopen_payroll_run, pay_payroll_line, PayrollStateError,
 )
 
 router = APIRouter(prefix="/api/payroll", tags=["Payroll HR"])
@@ -57,5 +57,19 @@ async def pay_payroll(
 ):
     try:
         return await mark_payroll_run_paid(payroll_id, wallet=(data.wallet if data else "cash"))
+    except Exception as e:
+        raise _http(e)
+
+
+@router.post("/{payroll_id}/lines/{employee_id}/pay", response_model=PayrollRunResponse)
+async def pay_payroll_line_route(
+    payroll_id: str,
+    employee_id: str,
+    data: Optional[PayrollPayRequest] = Body(None),
+    current_user: dict = Depends(require_owner)
+):
+    """UC-07: the owner marks one employee's salary paid from a chosen wallet."""
+    try:
+        return await pay_payroll_line(payroll_id, employee_id, wallet=(data.wallet if data else "cash"))
     except Exception as e:
         raise _http(e)

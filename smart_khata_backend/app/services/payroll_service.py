@@ -93,7 +93,19 @@ async def _calculate_lines(month_str: str) -> tuple:
 def _out(run: Dict[str, Any]) -> Dict[str, Any]:
     run["id"] = run["_id"]
     run.setdefault("status", "paid" if run.get("paid") else "calculated")
+    month_paid = run["status"] == "paid"
+    for line in run.get("lines") or []:  # months paid before salaries were paid one by one
+        line.setdefault("paid", month_paid)
+        line.setdefault("paid_at", run.get("paid_at") if month_paid else None)
+        line.setdefault("paid_wallet", run.get("paid_wallet") if month_paid else None)
     return run
+
+
+def _wallet(wallet: Optional[str]) -> str:
+    wallet = (wallet or "cash").lower()
+    if wallet not in WALLETS:
+        raise ValueError(f"Unknown wallet '{wallet}'.")
+    return wallet
 
 
 async def generate_payroll_run(request: PayrollRunRequest) -> Dict[str, Any]:
@@ -162,40 +174,73 @@ async def reopen_payroll_run(payroll_id: str) -> Dict[str, Any]:
     run = await _get_run(payroll_id)
     if run["status"] != "finalized":
         raise PayrollStateError(f"Only a finalized payroll can be reopened (this one is {run['status']}).")
+    paid = [l["employee_name"] for l in run.get("lines") or [] if l.get("paid")]
+    if paid:  # recalculating would forget those payments
+        raise PayrollStateError(f"Salary already paid to {', '.join(paid)}; a month with salary payments "
+                                "cannot be reopened.")
     await db["payroll_runs"].update_one({"_id": payroll_id}, {"$set": {"status": "calculated", "finalized_at": None}})
     return await _get_run(payroll_id)
 
 
-async def _mark_payroll_run_paid_tx(payroll_id: str, wallet: str = "cash") -> Dict[str, Any]:
-    """Pays a finalized month from the chosen wallet and posts the salary expense."""
+async def _pay_lines(run: Dict[str, Any], lines: List[Dict[str, Any]], wallet: str, note: str) -> None:
+    """Marks the given lines paid, posts their salary as one cash book expense, and closes the month
+    once every salary in it is paid (SDD 4.1.2: a paid record posts a cash book expense)."""
     db = get_database()
+    now = utc_now_iso()
+    amount = round(sum(float(l.get("calculated_salary") or 0) for l in lines), 2)
+    if amount > 0:
+        await db["expenses"].insert_one({
+            "_id": str(uuid.uuid4()),
+            "category": "salary",
+            "amount": amount,
+            "payment_method": wallet,
+            "note": note,
+            "source_type": "payroll",
+            "source_id": run["id"],
+            "date": now,
+        })
+    for line in lines:
+        line.update(paid=True, paid_at=now, paid_wallet=wallet)
+    update: Dict[str, Any] = {"lines": run["lines"]}
+    if all(l.get("paid") for l in run["lines"]):
+        update.update(status="paid", paid=True, paid_at=now, paid_wallet=wallet)
+    await db["payroll_runs"].update_one({"_id": run["id"]}, {"$set": update})
+
+
+async def _mark_payroll_run_paid_tx(payroll_id: str, wallet: str = "cash") -> Dict[str, Any]:
+    """Pays every salary of a finalized month that is not paid yet, from the chosen wallet.
+    A salary already paid on its own (on the Payroll screen or by voice) is never paid again."""
     run = await _get_run(payroll_id)
     if run["status"] == "paid":
         return run
     if run["status"] != "finalized":
         raise PayrollStateError("Finalize the payroll before marking it paid.")
-    wallet = (wallet or "cash").lower()
-    if wallet not in WALLETS:
-        raise ValueError(f"Unknown wallet '{wallet}'.")
-
-    now = utc_now_iso()
-    total = run.get("total_payout", 0.0)
-    if total > 0:
-        await db["expenses"].insert_one({
-            "_id": str(uuid.uuid4()),
-            "category": "salary",
-            "amount": total,
-            "payment_method": wallet,
-            "note": f"Payroll payout for month {run['month']}",
-            "source_type": "payroll",
-            "source_id": payroll_id,
-            "date": now,
-        })
-    await db["payroll_runs"].update_one(
-        {"_id": payroll_id},
-        {"$set": {"status": "paid", "paid": True, "paid_at": now, "paid_wallet": wallet}},
-    )
+    wallet = _wallet(wallet)
+    unpaid = [l for l in run["lines"] if not l.get("paid")]
+    note = f"Payroll payout for month {run['month']}"
+    if len(unpaid) < len(run["lines"]):
+        note += f" (salaries not paid earlier: {', '.join(l['employee_name'] for l in unpaid)})"
+    await _pay_lines(run, unpaid, wallet, note)
     return await _get_run(payroll_id)
+
+
+async def _pay_payroll_line_tx(payroll_id: str, employee_id: str, wallet: str = "cash") -> Dict[str, Any]:
+    """UC-07 step 4: pays one employee's salary from a finalized month, at the payroll amount."""
+    run = await _get_run(payroll_id)
+    if run["status"] == "calculated":
+        raise PayrollStateError("Finalize the payroll before paying a salary.")
+    line = next((l for l in run.get("lines") or [] if l.get("employee_id") == employee_id), None)
+    if line is None:
+        raise LookupError(f"This employee is not in the payroll for {run['month']}.")
+    if line.get("paid"):
+        raise PayrollStateError(f"{line['employee_name']}'s salary for {run['month']} is already paid.")
+    await _pay_lines(run, [line], _wallet(wallet), f"Salary for {run['month']}: {line['employee_name']}")
+    return await _get_run(payroll_id)
+
+
+async def pay_payroll_line(*args, **kwargs) -> Dict[str, Any]:
+    """One salary: cash book expense and paid status together, in one database transaction."""
+    return await run_transaction(_pay_payroll_line_tx, *args, **kwargs)
 
 
 async def get_payroll_runs() -> List[Dict[str, Any]]:

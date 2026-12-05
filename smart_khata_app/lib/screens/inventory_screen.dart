@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../models/product.dart';
 import '../core/database_helper.dart';
+import '../core/stock_rules.dart';
 
 class InventoryScreen extends StatefulWidget {
   final int initialFilterIndex;
@@ -14,8 +15,12 @@ class InventoryScreen extends StatefulWidget {
 }
 
 class _InventoryScreenState extends State<InventoryScreen> {
-  List<Product> _products = [];
-  List<Product> _allProducts = []; // last unfiltered list, used for the chip counts
+  /// Every product that matches the search and category: the chip counts and the banner come from
+  /// here, so opening the screen on "Low stock" from the dashboard still shows the whole shop's counts.
+  List<Product> _scope = [];
+
+  /// What the list shows: [_scope] narrowed by the chip.
+  List<Product> get _products => applyStockFilter(_scope, _activeFilterIndex);
   bool _isLoading = true;
   late int _activeFilterIndex;
   String? _selectedCategory;
@@ -61,47 +66,47 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Future<void> _fetchProducts() async {
     setState(() => _isLoading = true);
+    final search = _searchController.text.trim();
+    final category = (_selectedCategory != null && _selectedCategory != 'All Categories')
+        ? _selectedCategory!.split(' (')[0]
+        : null;
     try {
-      final client = ApiClient();
-      bool lowStockOnly = _activeFilterIndex == 1;
-      String endpoint = '/products?low_stock_only=$lowStockOnly';
-      if (_searchController.text.isNotEmpty) {
-        endpoint += '&search=${Uri.encodeComponent(_searchController.text.trim())}';
-      }
-      if (_selectedCategory != null && _selectedCategory != 'All Categories') {
-        final cleanCat = _selectedCategory!.split(' (')[0];
-        endpoint += '&category=${Uri.encodeComponent(cleanCat)}';
-      }
-      final data = await client.get(endpoint);
+      // Low stock and out of stock are picked out here, by the same rule as the server and the
+      // dashboard; the server only searches and filters by category.
+      final query = [
+        if (search.isNotEmpty) 'search=${Uri.encodeComponent(search)}',
+        if (category != null) 'category=${Uri.encodeComponent(category)}',
+      ];
+      final data = await ApiClient().get(query.isEmpty ? '/products' : '/products?${query.join('&')}');
       if (data is List) {
-        List<Product> list = data.map((p) => Product.fromJson(p)).toList();
-        if (_activeFilterIndex == 2) {
-          list = list.where((p) => p.currentStock <= 0).toList();
-        }
+        final list = data.map((p) => Product.fromJson(p)).toList();
+        if (!mounted) return;
         setState(() {
-          _products = list;
+          _scope = list;
           _isLoading = false;
         });
-        if (_activeFilterIndex == 0 && _searchController.text.isEmpty && (_selectedCategory == null || _selectedCategory == 'All Categories')) {
-          _allProducts = list;
-          await DatabaseHelper.instance.saveProducts(list);
-        }
-      } else {
+        if (query.isEmpty) await DatabaseHelper.instance.saveProducts(list);
+      } else if (mounted) {
         setState(() => _isLoading = false);
       }
     } catch (e) {
-      // Offline fallback: load cached products from SQLite
+      // Offline fallback: the cached products, searched here
       try {
         final cached = await DatabaseHelper.instance.getCachedProducts();
         if (cached.isNotEmpty && mounted) {
+          final q = search.toLowerCase();
           setState(() {
-            _products = cached;
+            _scope = cached
+                .where((p) =>
+                    (q.isEmpty || p.name.toLowerCase().contains(q) || (p.urduName ?? '').contains(search)) &&
+                    (category == null || p.category == category))
+                .toList();
             _isLoading = false;
           });
           return;
         }
       } catch (_) {}
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -708,11 +713,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final counted = _allProducts.isNotEmpty ? _allProducts : _products;
-    int lowStockCount = counted.where((p) => p.currentStock <= p.lowStockThreshold && p.currentStock > 0).length;
-    int outOfStockCount = counted.where((p) => p.currentStock <= 0).length;
+    // Low stock includes out of stock, as on the dashboard, so its count matches the tile that opened this screen.
+    final lowStockCount = _scope.where(isLowStock).length;
+    final outOfStockCount = _scope.where(isOutOfStock).length;
 
-    double totalStockValuation = _products.fold(0.0, (sum, p) => sum + (p.currentStock * p.sellingPrice));
+    final totalStockValuation =
+        _scope.fold(0.0, (sum, p) => sum + (p.currentStock > 0 ? p.currentStock * p.sellingPrice : 0.0));
     String valDisplay = totalStockValuation >= 100000
         ? '${(totalStockValuation / 100000).toStringAsFixed(1)}L'
         : '${(totalStockValuation / 1000).toStringAsFixed(1)}k';
@@ -783,7 +789,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildFilterChip('All (${counted.length})', 0),
+                  _buildFilterChip('All (${_scope.length})', 0),
                   const SizedBox(width: 8),
                   _buildFilterChip('Low stock ($lowStockCount)', 1),
                   const SizedBox(width: 8),
@@ -816,7 +822,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildSummaryStat('${_products.length}', 'Products'),
+                _buildSummaryStat('${_scope.length}', 'Products'),
                 Container(height: 28, width: 1, color: AppConstants.softBorder),
                 _buildSummaryStat('$lowStockCount', 'Low stock', isAlert: lowStockCount > 0),
                 Container(height: 28, width: 1, color: AppConstants.softBorder),
@@ -951,10 +957,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         : AppConstants.charcoal;
 
     return GestureDetector(
-      onTap: () {
-        setState(() => _activeFilterIndex = index);
-        _fetchProducts();
-      },
+      onTap: () => setState(() => _activeFilterIndex = index),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(

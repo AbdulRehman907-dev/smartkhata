@@ -3,9 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/payroll_view.dart';
 
-/// Monthly payroll (SRS UC-07, FR-07): calculate → finalize (locks the month)
-/// → mark paid from a wallet. A finalized month can be reopened until it is paid.
+/// Monthly payroll (SRS UC-07, FR-07): calculate → finalize (locks the month) → mark each salary
+/// paid from a wallet: one at a time, all that are left, or by voice ("Bilal ki tankhwah de do"),
+/// which pays the same finalized line. A finalized month can be reopened until a salary in it is paid.
 class PayrollScreen extends StatefulWidget {
   const PayrollScreen({super.key});
 
@@ -36,6 +38,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
   }
 
   String _err(Object e) => e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
+
+  String _rs(dynamic v) => 'Rs. ${NumberFormat('#,##0.##').format((v ?? 0) as num)}';
 
   Future<void> _loadExisting() async {
     setState(() => _isLoading = true);
@@ -84,20 +88,34 @@ class _PayrollScreenState extends State<PayrollScreen> {
         'Month reopened',
       );
 
-  Future<void> _pay() async {
-    final wallet = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Pay salaries from'),
-        children: [
-          for (final w in const ['cash', 'jazzcash', 'easypaisa', 'bank'])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, w),
-              child: Text(w.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-        ],
-      ),
+  Future<String?> _chooseWallet(String title) => showDialog<String>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(title),
+          children: [
+            for (final w in const ['cash', 'jazzcash', 'easypaisa', 'bank'])
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, w),
+                child: Text(w.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+          ],
+        ),
+      );
+
+  /// One employee's salary, at the finalized amount (UC-07 step 4).
+  Future<void> _payLine(Map line) async {
+    final name = line['employee_name'];
+    final wallet = await _chooseWallet("Pay $name's salary from");
+    if (wallet == null) return;
+    await _call(
+      () => ApiClient().post('/payroll/${_payrollRun!['id']}/lines/${line['employee_id']}/pay', {'wallet': wallet}),
+      "$name's salary paid from ${wallet.toUpperCase()} and posted to the cash book",
     );
+  }
+
+  /// Every salary of the month not paid yet; one already paid (here or by voice) is never paid again.
+  Future<void> _pay(PayrollProgress progress) async {
+    final wallet = await _chooseWallet(progress.anyPaid ? 'Pay the remaining salaries from' : 'Pay all salaries from');
     if (wallet == null) return;
     await _call(
       () => ApiClient().post('/payroll/${_payrollRun!['id']}/pay', {'wallet': wallet}),
@@ -125,7 +143,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
     );
   }
 
-  List<Widget> _actions() {
+  List<Widget> _actions(PayrollProgress progress) {
     Widget btn(String label, VoidCallback? onTap, {Color? color}) => Padding(
           padding: const EdgeInsets.only(left: 6),
           child: ElevatedButton(
@@ -142,7 +160,11 @@ class _PayrollScreenState extends State<PayrollScreen> {
       case 'calculated':
         return [btn('FINALIZE', _finalize, color: const Color(0xFF2563EB))];
       case 'finalized':
-        return [btn('REOPEN', _reopen, color: AppConstants.textMuted), btn('MARK PAID', _pay)];
+        // A month with a salary paid in it is not reopened: recalculating would forget the payment.
+        return [
+          if (!progress.anyPaid) btn('REOPEN', _reopen, color: AppConstants.textMuted),
+          btn(progress.anyPaid ? 'PAY REST' : 'PAY ALL', () => _pay(progress)),
+        ];
       default:
         return [btn('PAID', null, color: AppConstants.textMuted)];
     }
@@ -151,6 +173,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
   @override
   Widget build(BuildContext context) {
     final lines = (_payrollRun?['lines'] as List?) ?? const [];
+    final progress = PayrollProgress.of(lines);
     final unmarked = lines.where((l) => ((l['unmarked_days'] ?? 0) as num) > 0).toList();
     return Scaffold(
       backgroundColor: AppConstants.creamBg,
@@ -217,15 +240,18 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                     children: [
                                       _statusChip(),
                                       const Text('Total payout', style: TextStyle(color: AppConstants.textMuted, fontSize: 13)),
-                                      Text('Rs. ${_payrollRun!['total_payout']}',
+                                      Text(_rs(_payrollRun!['total_payout']),
                                           style: GoogleFonts.instrumentSerif(color: AppConstants.mutedTerracotta, fontSize: 26, fontWeight: FontWeight.bold)),
-                                      if (_payrollRun!['paid_wallet'] != null)
-                                        Text('Paid from ${_payrollRun!['paid_wallet'].toString().toUpperCase()}',
+                                      if (progress.anyPaid && !progress.allPaid)
+                                        Text('${_rs(progress.paidAmount)} paid • ${_rs(progress.toPay)} to pay',
+                                            style: const TextStyle(color: AppConstants.charcoal, fontSize: 12, fontWeight: FontWeight.w600)),
+                                      if (progress.paidFrom != null)
+                                        Text('Paid from ${progress.paidFrom}',
                                             style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
                                     ],
                                   ),
                                 ),
-                                ..._actions(),
+                                ..._actions(progress),
                               ],
                             ),
                           ),
@@ -266,9 +292,31 @@ class _PayrollScreenState extends State<PayrollScreen> {
                                       'Off ${line['off_days'] ?? 0}',
                                       style: const TextStyle(color: AppConstants.textMuted, fontSize: 11),
                                     ),
-                                    trailing: Text(
-                                      'Rs. ${line['calculated_salary']}',
-                                      style: const TextStyle(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 16),
+                                    trailing: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          _rs(line['calculated_salary']),
+                                          style: const TextStyle(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 16),
+                                        ),
+                                        if (paidLabel(line) != null)
+                                          Text(paidLabel(line)!,
+                                              style: const TextStyle(color: AppConstants.deepEmerald, fontSize: 10, fontWeight: FontWeight.bold))
+                                        else if (_status == 'finalized')
+                                          TextButton(
+                                            onPressed: () => _payLine(line),
+                                            style: TextButton.styleFrom(
+                                              minimumSize: const Size(0, 26),
+                                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              visualDensity: VisualDensity.compact,
+                                            ),
+                                            child: const Text('PAY',
+                                                style: TextStyle(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 12)),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 );

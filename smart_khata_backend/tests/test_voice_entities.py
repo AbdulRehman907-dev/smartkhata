@@ -63,5 +63,7 @@ async def test_voice_add_customer_and_product_and_salary(client: AsyncClient, ow
     assert len(created) == 1 and created[0]["current_stock"] == 0
 
     emp = (await client.get("/api/employees", headers=h)).json()[0]["name"]
-    assert (await _intent(client, h, f"{emp} ki tankhwah de do")).get("follow_up_prompt") == "ASK_AMOUNT"
+    # The salary amount comes from the month's finalized payroll (SRS Table 4.16), so it is never asked for.
+    salary = await _intent(client, h, f"{emp} ki tankhwah de do")
+    assert not salary.get("action_token") and salary.get("follow_up_prompt") is None and "Payroll" in salary["reply"]
     assert not (await _intent(client, h, "kisi ko tankhwah de do")).get("action_token")

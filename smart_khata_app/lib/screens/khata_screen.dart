@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/khata_balance.dart';
 import '../models/customer.dart';
 import '../core/database_helper.dart';
 import '../core/statement_helper.dart';
@@ -366,15 +367,13 @@ class _KhataScreenState extends State<KhataScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: customer.balanceDue > 0 ? AppConstants.softRedChip : AppConstants.softGreenChip,
+                    color: _balanceChip(customer),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    customer.balanceDue > 0
-                        ? 'Due: PKR ${customer.balanceDue.toStringAsFixed(0)}'
-                        : 'Cleared',
+                    _balanceText(customer),
                     style: GoogleFonts.inter(
-                      color: customer.balanceDue > 0 ? AppConstants.alertRed : AppConstants.deepEmerald,
+                      color: _balanceColor(customer),
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
                     ),
@@ -487,12 +486,13 @@ class _KhataScreenState extends State<KhataScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Current Balance Due: PKR ${customer.balanceDue.toStringAsFixed(0)}',
-                  style: GoogleFonts.inter(color: AppConstants.alertRed, fontWeight: FontWeight.bold, fontSize: 14),
+                  'Current balance: ${_balanceText(customer)}',
+                  style: GoogleFonts.inter(color: _balanceColor(customer), fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: amountController,
+                  onChanged: (_) => setDialogState(() {}),
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   style: GoogleFonts.inter(color: AppConstants.charcoal, fontSize: 16, fontWeight: FontWeight.bold),
                   decoration: const InputDecoration(
@@ -500,6 +500,22 @@ class _KhataScreenState extends State<KhataScreen> {
                     hintText: 'e.g. 500',
                   ),
                 ),
+                Builder(builder: (_) {
+                  final hint = paymentHint(customer.balanceDue, double.tryParse(amountController.text.trim()));
+                  if (hint == null) return const SizedBox.shrink();
+                  final advance = hint.contains('advance');
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      advance ? '⚠️ $hint' : hint,
+                      style: GoogleFonts.inter(
+                        color: advance ? AppConstants.mutedTerracotta : AppConstants.textMuted,
+                        fontSize: 12,
+                        fontWeight: advance ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
+                  );
+                }),
                 const SizedBox(height: 12),
                 Text('Payment Channel', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 12, color: AppConstants.textMuted)),
                 const SizedBox(height: 4),
@@ -607,7 +623,7 @@ class _KhataScreenState extends State<KhataScreen> {
           style: GoogleFonts.instrumentSerif(color: AppConstants.alertRed, fontSize: 22, fontWeight: FontWeight.bold),
         ),
         content: Text(
-          'Are you sure you want to delete ${customer.name}? If they have an outstanding balance (PKR ${customer.balanceDue.toStringAsFixed(0)}), it will be removed.',
+          'Are you sure you want to delete ${customer.name}? ${_deleteNote(customer)}',
           style: GoogleFonts.inter(color: AppConstants.charcoal, fontSize: 14),
         ),
         actions: [
@@ -673,8 +689,8 @@ class _KhataScreenState extends State<KhataScreen> {
               ],
             ),
             Text(
-              'Total Balance Due: PKR ${customer.balanceDue.toStringAsFixed(0)}',
-              style: GoogleFonts.inter(color: customer.balanceDue > 0 ? AppConstants.alertRed : AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 14),
+              'Balance: ${_balanceText(customer)}',
+              style: GoogleFonts.inter(color: _balanceColor(customer), fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const SizedBox(height: 12),
             const Divider(),
@@ -720,6 +736,27 @@ class _KhataScreenState extends State<KhataScreen> {
     return 'C';
   }
 
+  bool _owes(Customer c) => KhataBalance.of(c.balanceDue).kind == BalanceKind.due;
+
+  /// 'Due: PKR 16250', 'Advance: PKR 750' or 'Cleared' (never 'Cleared' for an advance).
+  String _balanceText(Customer c) {
+    final b = KhataBalance.of(c.balanceDue);
+    return b.kind == BalanceKind.cleared ? 'Cleared' : '${b.label}: ${b.pkr}';
+  }
+
+  Color _balanceColor(Customer c) => _owes(c) ? AppConstants.alertRed : AppConstants.deepEmerald;
+
+  Color _balanceChip(Customer c) => _owes(c) ? AppConstants.softRedChip : AppConstants.softGreenChip;
+
+  String _deleteNote(Customer c) {
+    final b = KhataBalance.of(c.balanceDue);
+    return switch (b.kind) {
+      BalanceKind.due => 'They owe ${b.pkr}; this will be removed.',
+      BalanceKind.advance => 'The shop holds their advance of ${b.pkr}; this will be removed.',
+      BalanceKind.cleared => 'Their khata history will be removed.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final filteredCustomers = _customers.where((c) {
@@ -727,12 +764,13 @@ class _KhataScreenState extends State<KhataScreen> {
           c.name.toLowerCase().contains(_searchController.text.toLowerCase()) ||
           c.phone.contains(_searchController.text);
       if (!matchesSearch) return false;
-      if (_activeFilter == 1) return c.balanceDue > 0;
-      if (_activeFilter == 2) return c.balanceDue <= 0;
+      if (_activeFilter == 1) return _owes(c);
+      if (_activeFilter == 2) return !_owes(c);
       return true;
     }).toList();
 
-    double totalUdhaar = _customers.fold(0.0, (sum, c) => sum + (c.balanceDue > 0 ? c.balanceDue : 0.0));
+    // Dues and advances kept apart: an advance is money the shop holds, not negative udhaar.
+    final totals = KhataTotals.of(_customers.map((c) => c.balanceDue));
 
     return Scaffold(
       backgroundColor: AppConstants.creamBg,
@@ -755,7 +793,8 @@ class _KhataScreenState extends State<KhataScreen> {
               ),
             ),
             Text(
-              '${_customers.length} total • PKR ${totalUdhaar.toStringAsFixed(0)} due',
+              '${_customers.length} total • PKR ${totals.due.toStringAsFixed(0)} due'
+              '${totals.advance > 0 ? ' • PKR ${totals.advance.toStringAsFixed(0)} advance' : ''}',
               style: GoogleFonts.inter(
                 color: AppConstants.textMuted,
                 fontSize: 12,
@@ -801,9 +840,9 @@ class _KhataScreenState extends State<KhataScreen> {
               children: [
                 _buildFilterChip('All (${_customers.length})', 0),
                 const SizedBox(width: 8),
-                _buildFilterChip('Due Balance (${_customers.where((c) => c.balanceDue > 0).length})', 1),
+                _buildFilterChip('Due Balance (${totals.dueCount})', 1),
                 const SizedBox(width: 8),
-                _buildFilterChip('Settled (${_customers.where((c) => c.balanceDue <= 0).length})', 2),
+                _buildFilterChip('Settled (${_customers.length - totals.dueCount})', 2),
               ],
             ),
           ),
@@ -843,7 +882,8 @@ class _KhataScreenState extends State<KhataScreen> {
                         itemCount: filteredCustomers.length,
                         itemBuilder: (ctx, idx) {
                           final c = filteredCustomers[idx];
-                          final hasDue = c.balanceDue > 0;
+                          final hasDue = _owes(c);
+                          final balance = KhataBalance.of(c.balanceDue);
 
                           return Container(
                             margin: const EdgeInsets.only(bottom: 10),
@@ -892,7 +932,7 @@ class _KhataScreenState extends State<KhataScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    hasDue ? 'Due Balance' : 'Cleared',
+                                    balance.kind == BalanceKind.due ? 'Due Balance' : balance.label,
                                     style: GoogleFonts.inter(
                                       color: hasDue ? AppConstants.alertRed : AppConstants.deepEmerald,
                                       fontSize: 11,
@@ -901,7 +941,7 @@ class _KhataScreenState extends State<KhataScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'PKR ${c.balanceDue.toStringAsFixed(0)}',
+                                    balance.pkr,
                                     style: GoogleFonts.inter(
                                       color: hasDue ? AppConstants.alertRed : AppConstants.deepEmerald,
                                       fontWeight: FontWeight.bold,
