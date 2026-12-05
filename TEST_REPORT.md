@@ -162,7 +162,7 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
 
 - TC-23: usability with 5 real shopkeepers.
 - On-device testing on an Android phone: speech-to-text, printer and installing the APK update. The browser build can't do these.
-- The app changes of 4–5 Dec 2026 (voice, Customers, Inventory, POS and Payroll screens) are not in an APK yet. Phones keep the old screens until build 6.
+- The app changes of 4–5 Dec 2026 (voice, Customers, Inventory, POS and Payroll screens) are in APK build 6 but have not been tried on a phone yet.
 - MongoDB Atlas: the password in `.env` is now rejected ("bad auth"), so these runs used the in-memory store. Transactions were tested on Atlas earlier in the project. Put the new password in `smart_khata_backend/.env` to run on Atlas again.
 
 ## How to rerun

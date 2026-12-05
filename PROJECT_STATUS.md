@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). The work of 4–5 Dec is pushed; phones need APK build 6 for the screen changes.
+Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6.
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -48,7 +48,7 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
 - **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
 - **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
-- **Current version:** 1.0.0 (build 5). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
+- **Current version:** 1.0.0 (build 6, released 5 Dec 2026). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
 - `flutter install` uninstalls first and wipes the phone's local data; use `adb install -r <apk>` to update a plugged-in phone and keep its data.
 
 ## Done on 30 Nov 2026
@@ -87,16 +87,15 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
   - The Payroll screen pays one salary at a time or all that are left, never one already paid. A month with a paid salary cannot be reopened.
   - New endpoint: `POST /api/payroll/{id}/lines/{employee_id}/pay`.
 - Checked in the web build against the in-memory backend: Customers, POS, Inventory, and Payroll (one salary paid by voice, the other from the screen).
-- The APK has not been rebuilt: phones keep the old screens until build 6.
+- Released as build 6 (named 1.0.0): phones get it through the in-app update (dashboard → Update).
 
 ## Still to do
 1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
 2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
-5. Release build 6 so phones get the new voice, Customers, Inventory, POS and Payroll screens. The server changes are on `main`, which Render deploys.
-6. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
-7. Optional: retrain the intent model with the phrasings it misses (`TEST_REPORT.md`, item 10).
+5. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
+6. Optional: retrain the intent model with the phrasings it misses (`TEST_REPORT.md`, item 10).
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).
