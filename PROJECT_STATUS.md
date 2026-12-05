@@ -13,7 +13,7 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **Test results:** see `TEST_REPORT.md`.
 
 ## How to run locally
-- `.claude/launch.json` has three entries:
+- `.claude/launch.json` (kept on this PC only, not in the repo) has three entries:
   - `backend`: Atlas, using `smart_khata_backend/.env`.
   - `backend-memory`: in-memory store that resets on every restart.
   - `web`: serves `smart_khata_app/build/web` on port 5173.

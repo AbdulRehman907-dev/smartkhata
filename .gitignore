@@ -121,8 +121,8 @@ coverage.xml
 # Office temporary lock files (open .docx/.pptx/.xlsx)
 ~$*
 
-# Claude Code local settings (shared settings stay in .claude/settings.json)
-.claude/settings.local.json
+# Claude Code settings and launch configs stay on this PC (not on GitHub)
+.claude/
 CLAUDE.local.md
 
 # Personal reports and notes kept out of the repository
