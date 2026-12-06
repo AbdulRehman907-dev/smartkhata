@@ -1,28 +1,42 @@
-# Keeps the free Render server awake so the app never waits ~1 minute for it to start.
-# Render's free plan sleeps after 15 minutes without requests; this pings it every
-# 10 minutes. Free: public repos have unlimited Actions minutes, and one service
-# running all month (~744 h) fits in Render's 750 free hours.
+# Pings the free Render server: wakes it up, and keeps it awake while the pings come often enough.
+# Render's free plan sleeps after 15 minutes without requests. This asks GitHub for a run every
+# 10 minutes, but GitHub runs schedules on a best-effort basis: in its first week it ran this only
+# every 6 to 24 hours, which does not keep the server awake. A free uptime monitor (for example
+# UptimeRobot or cron-job.org) pinging the same URL every 5 to 10 minutes does.
+# The minutes avoid the top of the hour, when GitHub drops the most scheduled runs.
+# One service running all month (~744 h) fits in Render's 750 free hours, and public repos
+# have unlimited Actions minutes.
 # Note: GitHub pauses scheduled workflows after 60 days with no commits; re-enable
 # it from the Actions tab (or push any commit) if that happens.
 name: Keep server awake
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
+    env:
+      PING_URL: https://smartkhata-api-fyp.onrender.com/
+      # Waking up takes up to a minute, and Render sometimes refuses at once for a while
+      # (run #13, 6 Dec 2026), so keep trying for 5 minutes before calling the server down.
+      PING_FOR_SECONDS: "300"
     steps:
       - name: Ping Smart Khata API
         run: |
-          for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -m 90 https://smartkhata-api-fyp.onrender.com/) || code=000
-            echo "attempt $i: HTTP $code"
+          start=$(date +%s); i=0
+          while :; do
+            i=$((i + 1)); : > head.txt; : > body.txt; rc=0
+            code=$(curl -sS -o body.txt -D head.txt -w "%{http_code}" -m 90 "$PING_URL") || rc=$?
+            routing=$(tr -d '\r' < head.txt | sed -n 's/^[Xx]-[Rr]ender-[Rr]outing: *//p')
+            echo "attempt $i, after $(( $(date +%s) - start )) s: HTTP $code, curl exit $rc${routing:+, x-render-routing: $routing}"
             [ "$code" = "200" ] && exit 0
-            sleep 15
+            head -c 300 body.txt; echo
+            [ $(( $(date +%s) - start )) -lt "$PING_FOR_SECONDS" ] || break
+            sleep 20
           done
-          echo "Server did not answer with 200"
+          echo "::error::The server did not answer with 200 for $PING_FOR_SECONDS seconds."
           exit 1
