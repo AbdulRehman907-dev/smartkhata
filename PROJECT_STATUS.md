@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. The voice work of 6–7 Dec (backend only) is committed on the branch but not pushed, so Render does not serve it yet.
+Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. The voice work of 6–7 Dec (backend only, commit `a74d084`) is pushed and live on Render; no new APK was needed.
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -96,6 +96,7 @@ Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
   - Reports and the dashboard count Pakistan days (a sale at 1:30 am was counted on the day before).
   - Two Confirm taps that reach the server together save the entry once and return 409, not 500.
   - Two people in one command, a product word inside a customer's name, English word order ("Hamza Traders paid 5000"), "chai pani", "pauna kilo", someone's phone number, and a report for a date of the month.
+- Pushed to `main` as `a74d084` on 7 Dec: CI run #24 passed, and the phone confirmed Render serves it ("chai pani 300" is filed as operations).
 - Keep-alive ping: run #13 failed when Render refused three pings within 45 s. It now keeps trying for 5 minutes and logs why it failed (commit `b4d72e1`, pushed 7 Dec; run #14 passed).
 - The intent model was not retrained: 37 extra training sentences made held-out accuracy lower on all 5 paired seeds (5 points on average), so they were dropped and the rules handle those phrasings. The model stays at 89.4% ± 1.9%.
 
@@ -105,8 +106,7 @@ Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
 5. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
-6. Push the 6–7 Dec voice work to `main` so Render serves it (backend only; no new APK is needed).
-7. Optional: set up a free uptime monitor so the server never sleeps (see Release and hosting).
+6. Optional: set up a free uptime monitor so the server never sleeps (see Release and hosting).
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).
