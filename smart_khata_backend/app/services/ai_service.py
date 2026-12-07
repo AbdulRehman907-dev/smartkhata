@@ -98,11 +98,11 @@ _FRACTIONS: Dict[str, float] = _words({
 })
 _MULTIPLIERS: Dict[str, float] = _words({
     100: "sau so سو س hundred", 1000: "hazar hazaar hajar hazzar ہزار thousand",
-    100_000: "lakh laakh lac لاکھ", 10_000_000: "crore karor karod kror کروڑ",
+    100_000: "lakh laakh lac lakhs lacs لاکھ", 10_000_000: "crore karor karod kror crores کروڑ",
 })
 _RUN_ONLY_MULTIPLIERS = {"so", "س"}  # count only straight after a number ("5 so", "5 س")
 _MODIFIERS: Dict[str, float] = _words({
-    0.5: "saarhe sarhe saade sade ساڑھے", 0.25: "sawa sava سوا", -0.25: "pone paune pona پونے",
+    0.5: "saarhe sarhe saade sade ساڑھے", 0.25: "sawa sava سوا", -0.25: "pone paune pona pauna paunaa پونے پونا پونی",
 })
 # Number words that are also ordinary words ("de do" = give, "saath" = with, "اسی" = this very):
 # numbers only before a multiplier, a money word or a unit.
@@ -114,12 +114,14 @@ _STRICT_AMBIGUOUS = {"no", "bara", "tera"}
 _URDU_NUM_WORDS: Dict[str, float] = {**_NUMBER_WORDS, **_FRACTIONS, **_MULTIPLIERS}
 
 _MONEY = set("rupay rupaye rupees rupee rupiya rupiye rupya rs pkr روپے روپیہ روپیے روپئے روپیا".split())
-_WORTH = set("ki ka ke کی کا کے".split())
-_TIME = set("din dino dinon roz mahine mahina maheene hafte hafta saal sal ghante ghanta minute minat baje tarikh "
+_WORTH = set("ki ka ke k کی کا کے".split())  # "500 k chawal" = "500 ke chawal" as typed
+_TIME = set("din dino dinon roz mahine mahina maheene hafte hafta saal sal ghante ghanta minute minat baje tarikh tarik tareek tarekh "
             "tareekh day days week weeks month months year years hour hours دن دنوں روز مہینے مہینہ ہفتے ہفتہ سال "
             "گھنٹے گھنٹہ منٹ بجے تاریخ".split())
 _BALANCE_WORDS = set("baqi baki baaqi baqaya bakaya baqaaya balance pending reh rehte بقایا بقایہ باقی".split())
-_DISCOUNT_WORDS = set("discount riayat riyayat rayat kam chhoot chhot off رعایت کم چھوٹ".split())
+# "100 ki riayat", "100 rupay chhod do" (let go), "100 kam kar do": money taken off the bill.
+_DISCOUNT_WORDS = set("discount riayat riyayat rayat kam chhoot chhot off chhod chhodo chhoro chhor chod chodo chor choro "
+                      "chhad chhado maaf maf less رعایت کم چھوٹ چھوڑ چھوڑو چھوڑدو معاف".split())
 _PERCENT = set("% percent fisad feesad فیصد".split())
 _IN_WORDS = {"mein", "main", "میں"}
 _FROM_WORDS = {"se", "سے"}
@@ -182,6 +184,8 @@ _PRODUCT_WORDS = {
     "suji": "سوجی", "sooji": "سوجی", "haldi": "ہلدی", "mirch": "مرچ", "dhania": "دھنیا", "gur": "گڑ", "shakar": "شکر",
     "desi": "دیسی", "lipton": "لپٹن", "tapal": "ٹپال", "pan": "پان", "masala": "مسالہ", "biscuit": "بسکٹ",
     "dahi": "دہی", "makhan": "مکھن", "surf": "سرف", "gandum": "گندم", "sirka": "سرکہ", "achar": "اچار",
+    "double": "ڈبل", "roti": "روٹی", "pepsi": "پیپسی", "coke": "کوک", "coca": "کوکا", "cola": "کولا", "dalda": "ڈالڈا",
+    "lux": "لکس", "nestle": "نیسلے", "sprite": "سپرائٹ",
 }
 _PRODUCT_WORDS_URDU: Dict[str, Set[str]] = {}
 for _roman, _urdu in _PRODUCT_WORDS.items():
@@ -246,7 +250,7 @@ _FILLER_WORDS = set(
     "product item supplier dealer wholesaler ko ne ka ki ke se mein main par pe aur hai wala wali qeemat keemat qimat "
     "price rate rupay rupees rupaye rs paise paisay number phone fone mobile diye diya ada bheje payment kholo kholna "
     "khol open account register karna karen karein kijiye please plz zara ji jee sahab bhai naam name cheez saman "
-    "samaan maal list store dukan shop fi per "
+    "samaan maal list store dukan shop fi per jiska jiski jinka jinki jis jo named called a an the bill bil note "
     "نیا نئی کسٹمر گاہک کھاتہ پروڈکٹ آئٹم سپلائر ڈیلر شامل کرو کریں دو دے کو نے کا کی کے سے میں پر اور ہے قیمت روپے "
     "روپیہ پیسے نمبر فون دیے دیا ادا والا والی کھولو نام فی".split())
 
@@ -261,11 +265,77 @@ _GIVE_WORDS = set("do de dein dedo diyo دو دے دیں دیدو".split())
 _GOODS_WORDS = set("saman samaan maal mal cheez cheezain sauda سامان مال چیز سودا".split())
 # Salary is paid only through payroll (UC-07): never written down as a plain expense.
 _SALARY_WORDS = set("tankhwah tankhwa tankhah tankha salary salaries تنخواہ تنخواہیں".split())
+_ADVANCE_WORDS = set("advance peshgi peshgee پیشگی ایڈوانس".split())
 _EXPENSE_CATEGORIES = [
-    ("utilities", set("bijli electricity utility gas pani water بجلی گیس پانی".split())),
+    ("utilities", set("bijli electricity utility gas pani paani water internet wifi بجلی گیس پانی انٹرنیٹ".split())),
     ("rent", set("rent kiraya kiraaya کرایہ".split())),
-    ("operations", set("chai petrol maintenance safai cleaning مرمت چائے پٹرول صفائی".split())),
+    ("operations", set("chai petrol maintenance safai cleaning marammat marammat repair mistri transport مرمت چائے "
+                       "پٹرول صفائی مستری".split())),
 ]
+_CHAI_WORDS, _WATER_WORDS = {"chai", "چائے"}, {"pani", "paani", "پانی"}
+
+
+def _expense_category(words: Set[str]) -> str:
+    if words & _CHAI_WORDS and words & _WATER_WORDS:  # "chai pani": tea and snacks, not the water bill
+        return "operations"
+    return next((name for name, vocab in _EXPENSE_CATEGORIES if words & vocab), "misc")
+
+
+# A sale on the khata said without "udhaar": "Ali ke naam likh do", "paise baad mein / kal dega / nahi diye".
+_WRITE_WORDS = set("likh likho likhna likhdo likhlo likhen likhein likhiye likhde likhwa likhwao لکھ لکھو لکھنا لکھدو "
+                   "لکھلو لکھیں".split())
+_NAME_WORD = {"naam", "نام"}
+_MONEY_NOUNS = set("paise paisay pese peise paisey raqam rakam payment paiment پیسے پیسہ رقم پیمنٹ".split())
+_LATER_WORDS = set("baad later بعد".split())
+_PAY_LATER_VERBS = set("dega degi denge dengi ga gi ge دیگا دےگا دیگی دینگے گا گی گے".split())
+# Money paid now in a sale: "500 diye", "500 cash diye", "naqad 500".
+_PAID_CUES = set("diye diya dia jama naqad naqd mile mila received paid دیے دیا جمع نقد ملے ملا".split())
+_CASH_WORDS = {"naqad", "naqd", "cash", "نقد", "کیش"}
+_TOOK_WORDS = set("liya liye lia lie li لیا لیے لی".split())
+_GONE_WORDS = set("gaya gayi gaye gya gai gae گیا گئی گئے".split())
+# Paying back udhaar: "udhaar chuka diya", "500 ka udhaar utara", "udhaar wapas kiya".
+_REPAY_WORDS = set("chuka chukaya chukaye chukai chukta utara utaara utari utare utaar ada adaa bhara bhare bhari "
+                   "چکایا چکا چکائے اتارا اتاری ادا بھرا بھرے".split())
+_REQUEST_WORDS = set("maanga maange maangi mangay mange maang maango maangna mangna mangta mangti mangte chahiye chahie "
+                     "chaiye chahye zaroorat zarurat مانگا مانگے مانگی مانگ مانگنا چاہیے چاہئے ضرورت".split())
+_CONDITIONAL = set("agar agr اگر if".split())
+# Stock: what adds to it, what lowers it, and what only asks about it.
+_ADD_STOCK_WORDS = set("add adds added barha barhao barhaao barhado badha badhao badhado izafa izaafa izafah daalo dalo "
+                       "daaldo daldo shamil plus restock received receive recieved increase increased purchased purchase "
+                       "bought khareeda khareedi khareede kharida kharidi kharide laya layi laye laaya mila mili mile paa jama "
+                       "اضافہ بڑھاؤ بڑھا ڈالو شامل جمع خریدا خریدی خریدے لایا لائی ملا ملی ملے".split())
+_DECREASE_WORDS = set("ghatao ghata ghatado ghatana nikalo nikal nikaal nikaalo minus reduce reduced decrease remove hatao "
+                      "kharab kharaab zaya zaaya zaye expire expired waste damaged damage toota tooti chori گھٹاؤ گھٹا نکالو "
+                      "نکال خراب ضائع ٹوٹا ٹوٹی چوری ہٹاؤ".split())
+# Goods broken, spoiled or stolen: a loss of stock, written off on the Inventory screen, never a sale.
+_LOSS_WORDS = set("kharab kharaab zaya zaaya zaye expire expired waste damaged damage toot toota tooti toote tut tuta "
+                  "tuti tute broke broken phat phata phati phate chori خراب ضائع ٹوٹ ٹوٹا ٹوٹی ٹوٹے پھٹ چوری".split())
+_DECREASE_WORDS |= _LOSS_WORDS
+_DO_VERBS = set("karo kar kardo karein karen karna karde کرو کر کریں کرنا کردو".split())
+_SHOW_WORDS = set("batao bataao bata btao dikhao dikhaao dikha check chek dekho dekhna dekh بتاؤ بتا بتائیں دکھاؤ دکھا "
+                  "چیک دیکھو".split())
+_NEW_WORDS = set("naya nayi naye new add banao bana banana kholo khol kholna shamil register open create darj نیا نئی "
+                 "نئے بناؤ بنا کھولو کھول شامل درج".split())
+# Attendance: voice marks only today; a word for another day sends the user to the Attendance screen.
+_OTHER_DAY = set("kal parson parsun parso yesterday tomorrow tarikh tareekh کل پرسوں تاریخ monday tuesday wednesday "
+                 "thursday friday saturday sunday".split())
+_ATTEND_WORDS = set("hazri haziri hazir haazir present absent chutti chhutti chuti leave late lait der pahuncha pahunchi "
+                    "pohancha pohanchi حاضری حاضر غیرحاضر چھٹی لیٹ دیر".split())
+_SELF_WORDS = set("main mein mai me hum میں ہم".split())
+_EARN_WORDS = set("kamaya kamai kamaai kamayi kamaee munafa munafah profit sale sales sail bikri kamai کمایا کمائی منافع "
+                  "سیل بکری".split())
+_LOW_WORDS = set("kam khatam thoda thora low ختم کم".split())
+_STOCK_NOUNS = set("maal mal saman samaan stock cheez cheezen cheezain item items مال سامان اسٹاک سٹاک چیز".split())
+_WALA = set("wala wali wale waala waali waale والا والی والے".split())  # "50 wala sabun": the 50-rupee soap
+# Words that, with goods and no buyer, can only mean putting them into stock ("50 kilo cheeni jama karo").
+_STOCK_IN_WORDS = set("jama add adds added izafa izaafa izafah restock shamil جمع اضافہ شامل".split())
+# "cheeni 2 kilo kam hai", "cheeni khatam ho gayi": a word after "kam" / "khatam" that makes it a state, not "20 kam".
+_SHORT_AFTER = set("hai hain he h ho hogaya hogayi hogaye raha rahi rahe reh rah gaya gayi gaye ہے ہیں ہو رہا رہی گیا "
+                   "گئی گئے".split())
+_FULL_WORDS = set("poora pura poori puri poura sara saara sari saari tamam tamaam mukammal پورا پوری سارا ساری تمام "
+                  "مکمل".split())
+_EXPENSE_WORDS = set("kharcha kharche kharchay kharchey kharch kharchon expense expenses اخراجات خرچ خرچہ خرچے".split())
+_PAY_WORDS = set("paid pay payment ada adaa ادا".split())
 
 # ---------------------------------------------------------------------------
 # Reading the text
@@ -280,14 +350,31 @@ _TOKEN = re.compile(
 )
 
 
+# "½" (NFKC: "1⁄2"), "1/2", "1 1/2": halves and quarters only, never part of a date such as 5/12/2026.
+_MIXED_FRACTION = re.compile(r"(?<![\d/.])(\d{1,3}) (1/2|1/4|3/4)(?![\d/])")
+_FRACTION = re.compile(r"(?<![\d/.])(1/2|1/4|3/4)(?![\d/])")
+_FRACTION_VALUE = {"1/2": 0.5, "1/4": 0.25, "3/4": 0.75}
+# Short units written after a number: "200g", "1l", "2 ltrs", "1 dz".
+_SHORT_UNITS = re.compile(r"(?<=\d) (g|l|lt|lts|ltrs|dz|doz)(?![^\W\d_])", re.IGNORECASE)
+_SHORT_UNIT_NAME = {"g": "gram", "l": "litre", "lt": "litre", "lts": "litre", "ltrs": "litre", "dz": "dozen", "doz": "dozen"}
+# "2k" / "1.5k" = thousand, only where "k" cannot be "ke" ("500 k chawal" is Rs. 500 of rice).
+_THOUSAND_K = re.compile(r"(?<=\d) k(?=$|[\s,.;!?]+(?:$|rupay|rupaye|rupees|rs|pkr|ka|ki|ke|diye|diya|dia|de|do|cash|"
+                         r"jazzcash|easypaisa|bank|se|mein|main|hai|hain|tha|thay|the|ada|aur|and|ko|wapas|jama|baqi)\b)",
+                         re.IGNORECASE)
+
+
 def _clean_text(text: str) -> str:
     """One spelling for the same letters, digits and spacing ('Rs.500' -> 'Rs 500', '۵۰۰' -> '500')."""
-    t = unicodedata.normalize("NFKC", text or "")
+    t = unicodedata.normalize("NFKC", text or "").replace("⁄", "/").replace("∕", "/")
     t = _MARKS.sub("", t).translate(_CHAR_FIX)
     t = "".join(str(unicodedata.digit(ch)) if ch.isdigit() and not ch.isascii() else ch for ch in t)
     t = re.sub(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])", " ", t)  # "500rs" -> "500 rs", "5س" -> "5 س"
     t = re.sub(r"\b(rs|pkr)\s*\.", r"\1 ", t, flags=re.IGNORECASE)
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+", " ", t).strip()
+    t = _MIXED_FRACTION.sub(lambda m: f"{int(m.group(1)) + _FRACTION_VALUE[m.group(2)]:g}", t)
+    t = _FRACTION.sub(lambda m: f"{_FRACTION_VALUE[m.group(1)]:g}", t)
+    t = _SHORT_UNITS.sub(lambda m: " " + _SHORT_UNIT_NAME[m.group(1).lower()], t)
+    return _THOUSAND_K.sub(" hazar", t)
 
 
 def _normalize_phones(text: str) -> str:
@@ -422,14 +509,21 @@ def _next_after(tokens: List[str], end: int) -> Tuple[bool, str, str]:
     return money, (tokens[j] if j < n else ""), (tokens[j + 1] if j + 1 < n else "")
 
 
+def _discount_follows(nxt: str, nxt2: str) -> bool:
+    """'100 riayat' / '100 ki riayat' / '100 rupay chhod do': the number is money taken off."""
+    return nxt in _DISCOUNT_WORDS or (nxt in _WORTH and nxt2 in _DISCOUNT_WORDS)
+
+
 def _amount_candidates(tokens: List[str]) -> List[Tuple[float, bool, int, int]]:
-    """Numbers that can be money: not a quantity, a time, a balance left over, a discount or 'X mein se'."""
+    """Numbers that can be money: not a quantity, a time, a balance left over, a discount or 'X mein se'.
+    A number said with a money word is money even before a unit ('100 rupay kilo' is a price)."""
     out = []
     for value, s, e in _number_runs(tokens):
         money, nxt, nxt2 = _next_after(tokens, e)
         money = money or (s > 0 and tokens[s - 1] in _MONEY)
-        if (nxt in _UNIT_OF or nxt in _TIME or nxt in _BALANCE_WORDS or nxt in _DISCOUNT_WORDS
-                or nxt in _PERCENT or (nxt in _IN_WORDS and nxt2 in _FROM_WORDS)):
+        if ((nxt in _UNIT_OF and not money) or nxt in _TIME or nxt in _BALANCE_WORDS or _discount_follows(nxt, nxt2)
+                or nxt in _PERCENT or (nxt in _IN_WORDS and nxt2 in _FROM_WORDS)
+                or (nxt in _WALA and nxt2 not in _NOTE_WORDS)):  # "50 wala sabun" (but "500 wala note" is money)
             continue
         out.append((value, money, s, e))
     return out
@@ -475,8 +569,8 @@ def _plain_quantity(tokens: List[str], s: int, e: int) -> bool:
     money, nxt, _ = _next_after(tokens, e)
     if money or (s > 0 and tokens[s - 1] in _MONEY):
         return False
-    return not (nxt in _WORTH or nxt in _TIME or nxt in _DISCOUNT_WORDS or nxt in _PERCENT
-                or nxt in _BALANCE_WORDS or nxt in _IN_WORDS)
+    return not (nxt in _WORTH or nxt in _TIME or nxt in _DISCOUNT_WORDS or nxt in _PERCENT or nxt in _WALA
+                or nxt in _BALANCE_WORDS or nxt in _IN_WORDS or nxt in _PAID_CUES or nxt in _CASH_WORDS)
 
 
 def _quantity_and_unit(tokens: List[str]) -> Tuple[Optional[float], Optional[str]]:
@@ -546,8 +640,13 @@ def _price(p: Dict[str, Any]) -> float:
 
 
 def _sig_words(name: str) -> List[str]:
-    return [w for w in _tokens(_clean_text(name))
-            if w.isalpha() and len(w) >= 2 and w not in _PRODUCT_STOP and w not in _UNIT_OF]
+    return list(_sig_words_cached(name))
+
+
+@lru_cache(maxsize=4096)
+def _sig_words_cached(name: str) -> Tuple[str, ...]:
+    return tuple(w for w in _tokens(_clean_text(name))
+                 if w.isalpha() and len(w) >= 2 and w not in _PRODUCT_STOP and w not in _UNIT_OF)
 
 
 def _expand_product_words(words: Set[str]) -> Set[str]:
@@ -556,6 +655,15 @@ def _expand_product_words(words: Set[str]) -> Set[str]:
         if w in _PRODUCT_WORDS:
             out.add(_PRODUCT_WORDS[w])
         out.update(_PRODUCT_WORDS_URDU.get(w, ()))
+        if w.isascii() and w.isalpha() and len(w) >= 3:  # English plurals: "soaps" -> soap, "egg" -> eggs
+            if w.endswith("ies") and len(w) >= 5:
+                out.add(w[:-3] + "y")
+            elif w.endswith("es") and len(w) >= 5:
+                out.update({w[:-2], w[:-1]})
+            elif w.endswith("s") and len(w) >= 4 and not w.endswith("ss"):
+                out.add(w[:-1])
+            else:
+                out.add(w + "s")
     return out
 
 
@@ -610,6 +718,77 @@ def _segments(tokens: List[str]) -> List[List[str]]:
     return segs
 
 
+def _split_by_products(seg: List[str], products: List[Dict[str, Any]]) -> List[List[str]]:
+    """'2 kilo cheeni 1 kilo chawal' / 'cheeni 2 kilo chawal 3 kilo': one part per product named.
+    A number before the first product means each quantity comes before its product; otherwise after it."""
+    if len(seg) < 3:
+        return [seg]
+
+    def put_verb(i: int) -> bool:  # "khate mein daal do" (put), not daal the lentil
+        return seg[i] in ("daal", "dal") and ((i + 1 < len(seg) and seg[i + 1] in _GIVE_WORDS | _GAVE_WORDS | {"dena", "dijiye"})
+                                              or (i > 0 and seg[i - 1] in _IN_WORDS | {"me"}))
+
+    marks = [t.isalpha() and t not in _PRODUCT_STOP and t not in _UNIT_OF and not put_verb(i)
+             and bool(_match_products([t], products)) for i, t in enumerate(seg)]
+    spans: List[Tuple[int, int]] = []
+    i = 0
+    while i < len(seg):
+        if not marks[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(seg):
+            if marks[j + 1]:
+                j += 1
+            elif seg[j + 1] in _PRODUCT_STOP and j + 2 < len(seg) and marks[j + 2]:  # "Lipton ki chai"
+                j += 2
+            else:
+                break
+        spans.append((i, j))
+        i = j + 1
+    if len(spans) < 2:
+        return [seg]
+    parts: List[List[str]] = []
+    if any(_numberish(t) or t in _UNIT_OF for t in seg[:spans[0][0]]):
+        start = 0
+        for k, (_, e) in enumerate(spans):
+            end = e if k < len(spans) - 1 else len(seg) - 1
+            parts.append(seg[start:end + 1])
+            start = end + 1
+    else:
+        start = 0
+        for s, _ in spans[1:]:
+            parts.append(seg[start:s])
+            start = s
+        parts.append(seg[start:])
+    return [p for p in parts if p]
+
+
+def _without_name_size(seg: List[str], p: Dict[str, Any]) -> List[str]:
+    """'Pepsi 500ml 3 do' -> 'Pepsi 3 do': a size that is part of the product's name is not the quantity."""
+    sizes = set()
+    for nm in (p.get("name"), p.get("urdu_name")):
+        toks = _tokens(_prep(nm or ""))
+        for value, _, e in _number_runs(toks):
+            if e + 1 < len(toks) and toks[e + 1] in _UNIT_OF:
+                sizes.add((round(value, 6), _UNIT_OF[toks[e + 1]]))
+    if not sizes:
+        return seg
+    drop: Set[int] = set()
+    for value, s, e in _number_runs(seg):
+        if e + 1 < len(seg) and seg[e + 1] in _UNIT_OF and (round(value, 6), _UNIT_OF[seg[e + 1]]) in sizes:
+            drop.update(range(s, e + 2))
+    return [t for i, t in enumerate(seg) if i not in drop]
+
+
+def _count_before_product(seg: List[str], p: Dict[str, Any]) -> Optional[float]:
+    """'do sabun do', 'nau ande': a number word that is also an ordinary word, said right before the product."""
+    for i, t in enumerate(seg[:-1]):
+        if (t in _AMBIGUOUS or t in _STRICT_AMBIGUOUS) and t in _NUMBER_WORDS and _match_products([seg[i + 1]], [p]):
+            return float(_NUMBER_WORDS[t])
+    return None
+
+
 class _Lines:
     """Products in a command: what can be sold, what is unclear, and why."""
 
@@ -619,6 +798,11 @@ class _Lines:
         self.problems: List[str] = []
         self.rounding = 0.0  # discount that makes a Rs.-worth line cost exactly the amount said
         self.worth_used = False
+        self.guessed: Set[str] = set()  # products whose quantity nobody said (taken as 1)
+
+    def spoken(self) -> List[List[Any]]:
+        """Lines whose quantity (or Rs. amount) was actually said."""
+        return [line for line in self.lines if _pid(line[0]) not in self.guessed]
 
 
 def _line_items(tokens: List[str], products: List[Dict[str, Any]]) -> _Lines:
@@ -634,8 +818,11 @@ def _line_items(tokens: List[str], products: List[Dict[str, Any]]) -> _Lines:
             return True
         p = cands[0]
         unit, price, name = _unit_name(p.get("unit") or ""), _price(p), p.get("name", "")
+        seg = _without_name_size(seg, p)
         qty, spoken = _quantity_and_unit(seg)
-        from_worth = False
+        if qty is None:
+            qty = _count_before_product(seg, p)
+        from_worth = guessed = False
         if qty is None:
             worth = _worth_tokens(seg)
             if worth > 0 and price > 0:
@@ -652,7 +839,7 @@ def _line_items(tokens: List[str], products: List[Dict[str, Any]]) -> _Lines:
                 out.rounding += qty * price - worth
                 from_worth = out.worth_used = True
             else:
-                qty = 1.0
+                qty, guessed = 1.0, True
         else:
             converted = _to_product_units(qty, spoken, unit)
             if converted is None:
@@ -669,12 +856,16 @@ def _line_items(tokens: List[str], products: List[Dict[str, Any]]) -> _Lines:
         if pid in by_id:  # "2 kilo cheeni aur 3 kilo cheeni" = 5 kilo
             by_id[pid][1] = round(by_id[pid][1] + qty, 3)
             by_id[pid][2] = by_id[pid][2] or from_worth
+            if not guessed:
+                out.guessed.discard(pid)
         else:
             by_id[pid] = [p, qty, from_worth]
             out.lines.append(by_id[pid])
+            if guessed:
+                out.guessed.add(pid)
         return True
 
-    segs = _segments(tokens)
+    segs = [part for seg in _segments(tokens) for part in _split_by_products(seg, products)]
     found = False
     for seg in segs:
         found = add(seg) or found
@@ -755,9 +946,8 @@ _NOT_NAMES = (_NAME_STOP | _GENERAL | _FILLER_WORDS | _PRONOUNS | _MONEY | _WORT
               | set(_NUMBER_WORDS) | set(_UNIT_OF))
 
 
-def _match_person(words: Set[str], phones: Set[str],
-                  records: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(the one record named, []) or (None, the records that tie). Whole words only: 'Khalid' is not 'Ali'.
+def _person_scores(words: Set[str], phones: Set[str], records: List[Dict[str, Any]]) -> List[Tuple[int, Dict[str, Any]]]:
+    """How strongly the words name each record (records not named at all are left out).
 
     A full phone number scores 1000, the full name 100+, otherwise the number of name words said
     (role words such as 'Cashier' or 'Traders' alone do not count). A name word counts when it is
@@ -781,11 +971,56 @@ def _match_person(words: Set[str], phones: Set[str],
             score = len({t for t in toks if t not in _ROLE_WORDS and t not in _WEAK_NAME_WORDS and said(t)})
         if score:
             scored.append((score, r))
+    return scored
+
+
+def _top_score(words: Set[str], phones: Set[str], records: List[Dict[str, Any]]) -> int:
+    return max((s for s, _ in _person_scores(words, phones, records)), default=0)
+
+
+def _match_person(words: Set[str], phones: Set[str],
+                  records: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(the one record named, []) or (None, the records that tie). Whole words only: 'Khalid' is not 'Ali'."""
+    scored = _person_scores(words, phones, records)
     if not scored:
         return None, []
     top = max(s for s, _ in scored)
     best = [r for s, r in scored if s == top]
     return (best[0], []) if len(best) == 1 else (None, best)
+
+
+def _name_split(tokens: List[str], record: Optional[Dict[str, Any]]) -> bool:
+    """'Ali aur Raza ne 500 diye': the words of one customer's name ('Ali Raza') said as two people."""
+    name = set(_name_tokens((record or {}).get("name") or ""))
+    if len(name) < 2:
+        return False
+    pos = [i for i, t in enumerate(tokens) if _canon(t) in name]
+    return len(pos) >= 2 and any(tokens[k] in _SPLIT_WORDS for k in range(min(pos), max(pos)))
+
+
+def _people_words(tokens: List[str], products: List[Dict[str, Any]]) -> Set[str]:
+    """Words that can name a person. A product said beside its quantity ('2 kilo chawal', 'anday 12') is the
+    goods, not part of a name such as 'Ali Chawal Wala' or 'Rafiq Anday Wala'."""
+    goods = set()
+    for i, t in enumerate(tokens):
+        if t.isalpha() and t not in _UNIT_OF and _match_products([t], products):
+            near = tokens[max(0, i - 1):i] + tokens[i + 1:i + 2]
+            if any(_numberish(x) or x in _UNIT_OF for x in near):
+                goods.add(i)
+    return {_canon(t) for i, t in enumerate(tokens) if t.isalpha() and i not in goods}
+
+
+def _another_person(words: Set[str], best: Optional[Dict[str, Any]], records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """'Bilal aur Ali Helper dono aaye', 'Ali aur Noor ne 500 diye': someone else named beside the one matched."""
+    if not best:
+        return None
+    rest = words - set(_name_tokens(best.get("name") or ""))
+    return next((r for _, r in _person_scores(rest, set(), records) if r.get("id") != best.get("id")), None)
+
+
+def _one_at_a_time(intent: str, first: Dict[str, Any], second: Dict[str, Any]) -> Dict[str, Any]:
+    return _result(intent, f"⚠️ ایک وقت میں ایک کا بولیں: '{first['name']}' اور '{second['name']}' دونوں کا نام آیا۔ "
+                           f"(Say one person at a time: both '{first['name']}' and '{second['name']}' were named.)")
 
 
 def _best_name_match(text: str, records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -898,11 +1133,21 @@ class _Cmd:
         self.customers: List[Dict[str, Any]] = []
         self.employees: List[Dict[str, Any]] = []
         self.inactive_employees: List[Dict[str, Any]] = []
+        self.suppliers: List[Dict[str, Any]] = []
         self.customer: Optional[Dict[str, Any]] = None
         self.customer_options: List[Dict[str, Any]] = []
+        self.supplier: Optional[Dict[str, Any]] = None
+        self.supplier_options: List[Dict[str, Any]] = []
 
     def says(self, vocab: Set[str]) -> bool:
         return bool(self.words & vocab) or any(t in vocab for t in self.tokens if not t.isalpha())
+
+    def pair(self, first: Set[str], second: Set[str]) -> bool:
+        """Two words said one after the other ('le gaya', 'stock mein')."""
+        return any(a in first and b in second for a, b in zip(self.tokens, self.tokens[1:]))
+
+    def wallet_said(self) -> bool:
+        return bool(self.words & (_WALLET_WORDS - {"pay", "account", "paisa"})) or self.wallet != "cash"
 
     def _people_words(self) -> Set[str]:
         out: Set[str] = set()
@@ -959,6 +1204,8 @@ async def _finish(cmd: _Cmd, intent: str, entities: Dict[str, Any], confirm_mess
                   write: Callable[[], Awaitable[Tuple[str, Optional[Dict[str, Any]]]]]) -> Dict[str, Any]:
     """Proposes the change or, once confirmed, carries out exactly the plan that was shown."""
     if not cmd.execute:
+        if intent in _SAVED_TODAY and _entry_day(cmd)[1]:  # "kal Ali ko 2 kilo cheeni di thi"
+            confirm_message += _TODAY_NOTE
         return _result(intent, confirm_message + _CONFIRM_SUFFIX, entities, needs_confirmation=True,
                        confirm_message=confirm_message, plan=plan)
     if cmd.expected_plan is not None and plan != cmd.expected_plan:
@@ -1027,10 +1274,20 @@ async def _call_customer(cmd: _Cmd) -> Dict[str, Any]:
     if cmd.customer_options:
         return _ask_which(intent, cmd.customer_options)
     c = cmd.customer
+    if cmd.supplier and (not c or _top_score(cmd.name_words, cmd.phones, cmd.suppliers)
+                         > _top_score(cmd.name_words, cmd.phones, cmd.customers)):
+        c = cmd.supplier  # "Hamza Traders ka number kya hai": a supplier's phone
+    elif not c and cmd.supplier_options:
+        return _ask_which(intent, cmd.supplier_options)
     if not c:
         return _result(intent, "❓ کسٹمر کا نام بولیں جسے فون کرنا ہے۔ (مثال: 'Ali ko phone karo')")
     phone = str(c.get("phone") or "").strip()
     digits = re.sub(r"\D", "", phone)
+    said = {_phone_digits(p) for p in cmd.phones}
+    if said and _phone_digits(phone) not in said:  # "Ali ka number 03009998887 hai": a new number, not a call
+        return _result(intent, (f"⚠️ {c['name']} کا محفوظ نمبر {phone or '—'} ہے۔ نمبر بدلنا ہو تو Khata سکرین پر کسٹمر میں "
+                                f"تبدیل کریں۔ ({c['name']}'s saved number is {phone or 'not set'}; to change it, edit them on "
+                                f"the Khata screen.)"), {"person": c["name"], "phone": phone})
     if len(digits) < 7:
         return _result(intent, f"⚠️ {c['name']} کا فون نمبر محفوظ نہیں۔ (No phone number saved for {c['name']}.)", {"person": c["name"]})
     url = f"tel:{digits}"
@@ -1038,8 +1295,94 @@ async def _call_customer(cmd: _Cmd) -> Dict[str, Any]:
                    {"person": c["name"], "phone": phone, "phone_url": url}, phone_url=url)
 
 
+_WEEK_WORDS = set("hafte hafta week ہفتے ہفتہ".split())
+_PHONE_WORDS = set("number nambar numbr nmbr phone fone mobile mobail contact نمبر فون موبائل".split())
+_YEAR_WORDS = set("saal sal year سال".split())
+_DAY_WORDS = set("din dino dinon day days دن".split())
+_AGO_WORDS = set("pehle pehlay pahle pehley qabl ago پہلے قبل".split())
+_TARIKH = set("tarikh tareekh tarik tareek tarekh تاریخ".split())
+
+
+def _latest_numbered_day(today, n: int):
+    """'5 tarikh': the 5th of this month, or of the latest month that has had that day."""
+    if not 1 <= n <= 31:
+        return None
+    if n <= today.day:
+        return today.replace(day=n)
+    end = today.replace(day=1) - timedelta(days=1)  # the last day of the month before
+    while end.day < n:
+        end = end.replace(day=1) - timedelta(days=1)
+    return end.replace(day=n)
+
+
+def _report_period(tokens: List[str]) -> Optional[Tuple[str, str, str, str, str]]:
+    """'kal ki sale', 'is hafte', 'pichle mahine', 'June ki sale': (key, first day, last day, Urdu, English);
+    None for today."""
+    today = datetime.now(timezone(timedelta(hours=5))).date()
+    words = set(tokens)
+    pairs = list(zip(tokens, tokens[1:]))
+    if any(a in _THIS_WORDS and b in _WEEK_WORDS for a, b in pairs):
+        start = today - timedelta(days=today.weekday())
+        return "this_week", start.isoformat(), today.isoformat(), "اس ہفتے", "This week"
+    if any(a in _LAST_WORDS and b in _WEEK_WORDS for a, b in pairs):
+        end = today - timedelta(days=today.weekday() + 1)
+        return "last_week", (end - timedelta(days=6)).isoformat(), end.isoformat(), "پچھلے ہفتے", "Last week"
+    month = _spoken_month(tokens)
+    if month:
+        year, m = int(month[:4]), int(month[5:7])
+        first = today.replace(year=year, month=m, day=1)
+        last = today if (year, m) == (today.year, today.month) else (
+            first.replace(year=year + (m == 12), month=m % 12 + 1) - timedelta(days=1))
+        ur, en = _month_label(month)
+        return ("this_month" if last == today else "month"), first.isoformat(), last.isoformat(), ur, en
+    if any(a in _THIS_WORDS and b in _YEAR_WORDS for a, b in pairs):
+        return "this_year", today.replace(month=1, day=1).isoformat(), today.isoformat(), "اس سال", "This year"
+    if any(a in _LAST_WORDS and b in _YEAR_WORDS for a, b in pairs):
+        year = today.year - 1
+        return ("last_year", today.replace(year=year, month=1, day=1).isoformat(),
+                today.replace(year=year, month=12, day=31).isoformat(), "پچھلے سال", "Last year")
+    for value, s, e in _number_runs(tokens):  # "2 din pehle", "pichle 7 din", "last 7 days", "5 tarikh"
+        nxt = tokens[e + 1] if e + 1 < len(tokens) else ""
+        after = tokens[e + 2] if e + 2 < len(tokens) else ""
+        n = int(value)
+        if nxt in _TARIKH and value == n:
+            day = _latest_numbered_day(today, n)
+            if day:
+                return "date", day.isoformat(), day.isoformat(), f"{n} تاریخ", f"{day:%d %B}"
+            continue
+        if nxt not in _DAY_WORDS or value != n or not 0 < n <= 366:
+            continue
+        if after in _AGO_WORDS:
+            day = (today - timedelta(days=n)).isoformat()
+            return "days_ago", day, day, f"{n} دن پہلے", f"{n} days ago"
+        if s > 0 and tokens[s - 1] in _LAST_WORDS:
+            return "last_days", (today - timedelta(days=n - 1)).isoformat(), today.isoformat(), f"پچھلے {n} دن", f"Last {n} days"
+    if words & {"parson", "parso", "parsun", "parsoon", "پرسوں"}:
+        day = (today - timedelta(days=2)).isoformat()
+        return "day_before_yesterday", day, day, "پرسوں", "The day before yesterday"
+    if words & {"kal", "کل", "yesterday"} and not words & {"aaj", "آج", "today"}:
+        day = (today - timedelta(days=1)).isoformat()
+        return "yesterday", day, day, "کل", "Yesterday"
+    if words & _EXPENSE_WORDS:  # "aaj ka kharcha": today's expenses are in the full summary
+        return "today", today.isoformat(), today.isoformat(), "آج", "Today"
+    return None
+
+
 async def _run_report(cmd: _Cmd) -> Dict[str, Any]:
     intent = "run_report"
+    period = _report_period(cmd.tokens)
+    if period:
+        from app.services.cashbook_service import get_financial_summary
+        key, start, end, ur, en = period
+        try:
+            s = await get_financial_summary(start, end)
+        except Exception as ex:  # read-only
+            return _result(intent, f"⚠️ رپورٹ دستیاب نہیں: {ex}")
+        entities = {"period": key, "start_date": start, "end_date": end, "total_revenue": s["total_revenue"],
+                    "gross_profit": s["gross_profit"], "total_expenses": s["total_expenses"], "net_profit": s["net_profit"]}
+        return _result(intent, (f"📊 {ur} کا خلاصہ ({en}, {start} – {end}):\n• کل فروخت: Rs. {s['total_revenue']:.0f}\n"
+                                f"• مجموعی منافع: Rs. {s['gross_profit']:.0f}\n• اخراجات: Rs. {s['total_expenses']:.0f}\n"
+                                f"• خالص منافع: Rs. {s['net_profit']:.0f}"), entities)
     try:
         m = await get_dashboard_metrics()
     except Exception as ex:  # read-only: a report that cannot be built changes nothing
@@ -1062,6 +1405,13 @@ async def _supplier_payment(cmd: _Cmd) -> Dict[str, Any]:
     owed = float((supplier or {}).get("balance_owed") or 0)
     amount = cmd.amount
     entities = {"supplier": name, "supplier_id": (supplier or {}).get("id"), "amount": amount, "payment_method": cmd.wallet}
+    if cmd.words & {"ne", "نے"} and not cmd.words & _TO_WORDS:
+        return _result(intent, f"⚠️ یہ سپلائر سے پیسے ملنے کی بات لگتی ہے۔ آواز سے صرف سپلائر کو ادائیگی درج ہوتی ہے، "
+                               f"جیسے '{name or 'Hamza'} ko 5000 diye'۔ (This sounds like money from the supplier; voice "
+                               f"records only payments to a supplier.)", entities)
+    several = _one_amount_only(intent, cmd, entities)
+    if several:
+        return several
     if options:
         return _ask_which(intent, options, entities)
     if not supplier:
@@ -1085,21 +1435,29 @@ async def _supplier_payment(cmd: _Cmd) -> Dict[str, Any]:
 
 async def _add_expense(cmd: _Cmd) -> Dict[str, Any]:
     intent = "add_expense"
-    category = next((name for name, vocab in _EXPENSE_CATEGORIES if cmd.words & vocab), "misc")
+    category = _expense_category(cmd.words)
     amount = cmd.amount
     entities = {"amount": amount, "category": category, "payment_method": cmd.wallet}
+    several = _one_amount_only(intent, cmd, entities)
+    if several:
+        return several
     if amount <= 0:
         return _result(intent, "براہ کرم خرچ کی رقم بتائیں۔ (How much was the expense?)", entities, follow_up_prompt="ASK_AMOUNT")
     if amount > MAX_VOICE_AMOUNT:
         return _too_large(intent, amount, entities)
     override, warning = await _wallet_warning(cmd.wallet, amount)
-    confirm = f"{_rs(amount)} کا خرچ '{category.upper()}' میں ریکارڈ کریں؟{warning}"
+    day, said = _entry_day(cmd)
+    confirm = (f"{_rs(amount)} کا خرچ '{category.upper()}' میں{_dated(day)} ریکارڈ کریں؟{warning}"
+               + (_SAY_THE_DAY if said and not day else ""))
     plan = {"category": category, "amount": amount, "wallet": cmd.wallet, "override": override}
+    if day:
+        plan["date"] = entities["date"] = day
 
     async def write():
         from app.services.cashbook_service import create_expense
         await create_expense(ExpenseCreate(category=category, amount=amount, payment_method=cmd.wallet,
-                                           note=f"Voice AI: {cmd.text}", override=override, client_id=cmd.client_id),
+                                           note=f"Voice AI: {cmd.text}", override=override, client_id=cmd.client_id,
+                                           date=_stamp_on(day) if day else None),
                              check_balance=True)
         return f"✅ {_rs(amount)} کا خرچ '{category.upper()}' میں کامیابی سے درج کیا گیا۔", None
 
@@ -1194,31 +1552,61 @@ async def _record_payment(cmd: _Cmd) -> Dict[str, Any]:
     c, amount = cmd.customer, cmd.amount
     name = c["name"] if c else "Customer"
     entities: Dict[str, Any] = {"person": name, "amount": amount, "payment_method": cmd.wallet}
-    if cmd.says(_RETURN_WORDS):
+    # "Ali ne udhaar ke 500 diye" / "udhaar wapas kiya" / "udhaar chuka diya": paying the khata back.
+    # Not when goods are named, taken ("udhaar liya") or given to someone ("Ali ko").
+    repaying = (_from_person(cmd.tokens) and not cmd.words & _TO_WORDS and not cmd.words & _GOODS_WORDS
+                and not cmd.words & _TOOK_WORDS and bool(cmd.words & (_GAVE_WORDS | _RETURN_WORDS | _REPAY_WORDS))
+                and not _line_items(cmd.tokens, cmd.products).lines)
+    if cmd.says(_RETURN_WORDS) and not repaying:
         return _result(intent, "↩️ واپسی یا ریفنڈ آواز سے درج نہیں ہوتا۔ آرڈر کی سکرین سے Return کریں۔ "
                                "(Returns and refunds are recorded from the order screen.)", entities)
+    off = _taken_off(cmd.tokens)
+    if off > 0:  # "Ali ka 200 maaf kar do": a khata is never lowered without money coming in
+        pay = f"{(amount if amount > 0 else off):g}"
+        who = name if c else (cmd.named_buyer() or "Ali")
+        return _result(intent, f"⚠️ کھاتے میں سے رقم معاف کرنا آواز سے درج نہیں ہوتا۔ اگر {who} نے پیسے دیے ہیں تو بولیں "
+                               f"'{who} ne {pay} diye'۔ (Writing off part of a khata is not recorded by voice. If {who} "
+                               f"paid, say '{who} ne {pay} diye'.)", dict(entities, written_off=off))
     if cmd.words & _TO_WORDS and not _from_person(cmd.tokens):
         return _paid_out(intent, cmd, name if c else (cmd.named_buyer() or name), amount, entities)
-    if cmd.words & {"udhaar", "udhar", "ادھار"}:
+    if cmd.words & {"udhaar", "udhar", "ادھار"} and not repaying:
         return _result(intent, "⚠️ یہ ادھار لگتا ہے، وصولی نہیں۔ ادھار سیل کے لیے پروڈکٹ اور مقدار بولیں۔ "
                                "(This sounds like credit, not a payment received.)", entities)
+    several = _one_amount_only(intent, cmd, entities)
+    if several:
+        return several
     if cmd.customer_options:
         return _ask_which(intent, cmd.customer_options, entities)
     if not c:
         entities["customer_found"] = False
         return _result(intent, (f"⚠️ سسٹم میں اس نام کا کوئی کسٹمر نہیں ملا۔ Rs. {amount:.0f} کی وصولی درج کرنے کے لیے "
                                 "پہلے نیا کسٹمر شامل کریں یا صحیح رجسٹرڈ نام بولیں۔"), entities)
+    if _name_split(cmd.tokens, c):
+        return _one_person_only(intent, c)
+    other = _another_person(cmd.name_words, c, cmd.customers)
+    if other:
+        return _one_at_a_time(intent, c, other)
+    if _pays_whole_khata(cmd):  # "Ali ne poora hisaab chuka diya": the balance is the amount
+        due = round(float(c.get("balance_due", 0) or 0), 2)
+        if due < 0.5:
+            return _result(intent, f"✅ {name} کا کوئی بقایہ نہیں، ادا کرنے کو کچھ نہیں۔ ({name} owes nothing.)", entities)
+        amount = entities["amount"] = due
     if amount <= 0:
         return _result(intent, f"{name} نے کتنے پیسے دیے؟ (How much did {name} pay?)", entities, follow_up_prompt="ASK_AMOUNT")
     if amount > MAX_VOICE_AMOUNT:
         return _too_large(intent, amount, entities)
-    confirm = (f"{name} سے {_rs(amount)} کی ادائیگی ({cmd.wallet.upper()}) ریکارڈ کریں؟"
-               + _after_payment(name, float(c.get("balance_due", 0) or 0), amount))
+    day, said = _entry_day(cmd)
+    confirm = (f"{name} سے {_rs(amount)} کی ادائیگی ({cmd.wallet.upper()}){_dated(day)} ریکارڈ کریں؟"
+               + _after_payment(name, float(c.get("balance_due", 0) or 0), amount)
+               + (_SAY_THE_DAY if said and not day else ""))
     plan = {"customer_id": c["id"], "amount": amount, "wallet": cmd.wallet}
+    if day:
+        plan["date"] = entities["date"] = day
 
     async def write():
         res = await record_customer_payment(CustomerPayment(customer_id=c["id"], amount=amount, payment_method=cmd.wallet,
-                                                            note=f"Voice AI: {cmd.text}", client_id=cmd.client_id))
+                                                            note=f"Voice AI: {cmd.text}", client_id=cmd.client_id,
+                                                            date=_stamp_on(day) if day else None))
         return (f"✅ {_rs(amount)} کی ادائیگی {name} کے لیے {cmd.wallet.upper()} سے ریکارڈ کی گئی۔ "
                 f"اب {_balance_text(float(res.get('new_balance_due', 0) or 0))}۔"), None
 
@@ -1253,6 +1641,16 @@ async def _check_balance(cmd: _Cmd) -> Dict[str, Any]:
                       f"وصولی Rs. {t['payments']:.0f}۔ ({st['month_label']}: purchases Rs. {t['purchases']:.0f}, "
                       f"on credit Rs. {t['debit']:.0f}, paid Rs. {t['payments']:.0f})")
         return _result(intent, reply, entities)
+    if cmd.supplier_options:
+        return _ask_which(intent, cmd.supplier_options)
+    if cmd.supplier:  # "Hamza Traders ka kitna dena hai": what the shop owes a supplier
+        s = cmd.supplier
+        owed = float(s.get("balance_owed") or 0)
+        if owed >= 0.5:
+            reply = f"سپلائر {s['name']} کو Rs. {owed:.0f} دینے ہیں۔ (You owe supplier {s['name']} Rs. {owed:.0f}.)"
+        else:
+            reply = f"سپلائر {s['name']} کا کوئی بقایا نہیں۔ (Nothing is owed to supplier {s['name']}.)"
+        return _result(intent, reply, {"supplier": s["name"], "balance_owed": owed})
     unknown = cmd.unknown_name()
     if unknown:
         return _result(intent, f"⚠️ '{unknown}' نام کا کوئی کسٹمر نہیں ملا۔ (No customer called '{unknown}'.)",
@@ -1280,6 +1678,10 @@ async def _add_customer(cmd: _Cmd) -> Dict[str, Any]:
         return _result(intent, f"⚠️ '{name}' نام کا کسٹمر پہلے سے موجود ہے۔ (A customer called '{name}' already exists.)", entities)
     label = phone or "نمبر نہیں"
     confirm = f"نیا کسٹمر '{name}' (فون: {label}) شامل کریں؟"
+    like = [c["name"] for _, c in _person_scores({_canon(t) for t in _tokens(_prep(name))}, set(), cmd.customers)]
+    if like:  # "naya customer Raza" when "Ali Raza" is already there: maybe the same person
+        names = ", ".join(like[:3])
+        confirm += f" ⚠️ ملتے جلتے نام پہلے سے موجود ہیں: {names}۔ (Similar customers already exist: {names}.)"
     plan = {"name": name, "phone": phone}
 
     async def write():
@@ -1309,6 +1711,11 @@ async def _add_product(cmd: _Cmd) -> Dict[str, Any]:
     if any(name.lower() in ((p.get("name") or "").strip().lower(), (p.get("urdu_name") or "").strip().lower())
            for p in cmd.products):
         return _result(intent, f"⚠️ '{name}' پہلے سے اسٹور میں موجود ہے۔ ('{name}' is already a product.)", entities)
+    said = _expand_product_words({t for t in _tokens(_prep(name)) if t.isalpha()})
+    same = next((p for p in cmd.products if _product_score(said, p) >= 100), None)
+    if same:  # "naya product cheeni" when Sugar / چینی is already there
+        return _result(intent, f"⚠️ '{name}' پہلے سے اسٹور میں '{same['name']}' کے نام سے موجود ہے۔ "
+                               f"('{name}' is already a product: {same['name']}.)", entities)
     confirm = f"نیا پروڈکٹ '{name}' (قیمت: {_rs(price)}/{unit}) اسٹور میں شامل کریں؟"
     plan = {"name": name, "price": price, "unit": unit}
 
@@ -1379,6 +1786,24 @@ async def _check_stock(cmd: _Cmd) -> Dict[str, Any]:
 
 async def _add_stock(cmd: _Cmd) -> Dict[str, Any]:
     intent = "add_stock"
+    if _lowers_stock(cmd.tokens):
+        return _result(intent, "⚠️ اسٹاک کم کرنا یا خراب مال نکالنا آواز سے درج نہیں ہوتا۔ Inventory سکرین سے Adjust Stock کریں۔ "
+                               "(Lowering stock or writing off spoiled goods is done on the Inventory screen, not by voice.)")
+    if not _says_add_stock(cmd.tokens):
+        return _result(intent, "⚠️ اسٹاک صرف اضافے کے لیے آواز سے بدلتا ہے، جیسے '50 kilo cheeni stock mein add karo'۔ اسٹاک کی "
+                               "گنتی درست کرنی ہو تو Inventory سکرین استعمال کریں۔ (By voice, stock is only added: say '50 kilo "
+                               "cheeni stock mein add karo'. To correct a stock count, use the Inventory screen.)")
+    goods = {_canon(w) for w in cmd.words if _match_products([w], cmd.products)}  # "Pak Sugar Mills" is not "sugar"
+    supplier, near = _match_person(cmd.name_words - goods, cmd.phones, cmd.suppliers)
+    supplier = supplier or (near[0] if near else None)
+    if supplier or _price_said(cmd.tokens):  # a delivery records the stock and what is owed together
+        who = f"'{supplier['name']}' " if supplier else ""
+        return _result(intent, f"📦 سپلائر سے آیا مال (یا اس کی قیمت) Suppliers سکرین پر {who}کے Delivery بٹن سے درج کریں، "
+                               f"اس سے اسٹاک اور سپلائر کا بقایا دونوں ایک ساتھ درج ہوتے ہیں۔ صرف اسٹاک بڑھانا ہو تو بولیں "
+                               f"'50 kilo cheeni stock mein add karo'۔ (Goods from a supplier, or with their cost, are "
+                               f"recorded with the Delivery button on the Suppliers screen{' for ' + supplier['name'] if supplier else ''}: "
+                               f"that adds the stock and what you owe together, so the stock is not added twice. To add "
+                               f"only the stock, say '50 kilo cheeni stock mein add karo'.)")
     li = _line_items(cmd.tokens, cmd.products)
     if li.ambiguous:
         return _ask_which(intent, li.ambiguous[0], prompt=None)
@@ -1386,6 +1811,10 @@ async def _add_stock(cmd: _Cmd) -> Dict[str, Any]:
         return _result(intent, li.problems[0])
     if not li.lines:
         return _result(intent, "❓ براہ کرم پروڈکٹ کا نام اور مقدار بتائیں تاکہ اسٹاک میں اضافہ ہو سکے۔")
+    if li.guessed:
+        names = ", ".join(p["name"] for p, _, _ in li.lines if _pid(p) in li.guessed)
+        return _result(intent, f"❓ {names} کی کتنی مقدار اسٹاک میں ڈالنی ہے؟ مقدار کے ساتھ بولیں، جیسے '50 kilo'۔ "
+                               f"(How much {names} should be added? Say it with the quantity, e.g. '50 kilo'.)")
     if li.worth_used:
         return _result(intent, "⚠️ اسٹاک کے لیے مقدار بولیں (مثلاً '50 kilo'), رقم نہیں۔ (Say the quantity added, not an amount.)")
     if any(q <= 0 for _, q, _ in li.lines):
@@ -1440,6 +1869,13 @@ async def _mark_attendance(cmd: _Cmd) -> Dict[str, Any]:
         if gone:
             return _result(intent, f"⚠️ {gone['name']} اب ملازم نہیں (inactive)۔ ({gone['name']} is no longer active.)")
         return _result(intent, "❓ ملازم کا نام بتائیں جس کی حاضری لگانی ہے۔")
+    other = _another_person(cmd.name_words, emp, cmd.employees + cmd.inactive_employees)
+    if other:  # "Bilal aur Ali Helper dono aaye"
+        return _one_at_a_time(intent, emp, other)
+    if cmd.says(_OTHER_DAY):  # "Bilal ki kal ki hazri": voice marks today only
+        return _result(intent, f"⚠️ آواز سے صرف آج کی حاضری لگتی ہے۔ کسی اور دن کی حاضری Attendance سکرین سے لگائیں۔ "
+                               f"(Voice marks only today's attendance. Use the Attendance screen for {emp['name']} on "
+                               f"another day.)", {"person": emp["name"]})
     status, leave_type = _attendance_status(cmd.tokens)
     date = _today_local()  # Pakistan date, the same day the attendance rules use
     entities: Dict[str, Any] = {"person": emp["name"], "status": status, "employee_id": emp.get("id"), "date": date}
@@ -1490,6 +1926,50 @@ def _spoken_month(tokens: List[str]) -> Optional[str]:
     return None
 
 
+_WHEN_WORDS = (set("kal کل yesterday parson parso parsun parsoon پرسوں".split()) | _AGO_WORDS | _TARIKH | _WEEK_WORDS
+               | _YEAR_WORDS | _MONTH_WORDS | set(_MONTH_OF))
+_NOT_WHEN = _WORTH | _WALA | {"tak", "تک"}  # "kal ka / kal wala / kal tak": what the money is for, not when
+_SAVED_TODAY = {"create_order", "supplier_payment", "add_stock"}  # these have no date of their own
+_TODAY_NOTE = " ⚠️ یہ آج کی تاریخ میں درج ہوگا۔ (This is saved with today's date.)"
+_SAY_THE_DAY = (" ⚠️ یہ آج کی تاریخ میں درج ہوگا؛ کسی اور دن کے لیے دن بتائیں، جیسے 'kal' یا '5 tarikh'۔ "
+                "(This is saved with today's date; for another day say the day, e.g. 'kal' or '5 tarikh'.)")
+
+
+def _pk_today():
+    return datetime.now(timezone(timedelta(hours=5))).date()
+
+
+def _entry_day(cmd: "_Cmd") -> Tuple[Optional[str], bool]:
+    """The day an entry was made, when the command names one: ('2026-12-05', True) for 'kal / parson /
+    3 din pehle / 5 tarikh ko 500 diye'; (None, True) for a span ('pichle hafte'); (None, False) when no day
+    is named, or the day only says what the money is for ('kal ka udhaar', 'June ka kiraya')."""
+    toks = list(cmd.tokens)
+    for i, t in enumerate(cmd.tokens):
+        if t not in _WHEN_WORDS:
+            continue
+        nxt = cmd.tokens[i + 1] if i + 1 < len(cmd.tokens) else ""
+        later = set(cmd.tokens[i:_clause_from(cmd.tokens, i) + 1]) & (_FUTURE | _PAY_LATER_VERBS)
+        if nxt in _NOT_WHEN or later:  # "kal ka udhaar", "kal wala", "kal tak"; "baqi kal dega", "paise kal dega"
+            toks[i] = "_"
+    period = _report_period(toks)
+    if not period or period[0] == "today":
+        return None, False
+    key, start, end = period[0], period[1], period[2]
+    if key in ("yesterday", "day_before_yesterday", "days_ago", "date") and start == end:
+        return (start, True) if start != _pk_today().isoformat() else (None, False)
+    return None, True
+
+
+def _stamp_on(day: str) -> str:
+    """A UTC timestamp on the given Pakistan date, at the time of day it is now (so that day's entries keep order)."""
+    back = (_pk_today() - datetime.strptime(day, "%Y-%m-%d").date()).days
+    return (datetime.now(timezone.utc) - timedelta(days=back)).isoformat()
+
+
+def _dated(day: Optional[str]) -> str:
+    return f" (تاریخ / date: {day})" if day else ""
+
+
 def _month_label(month: str) -> Tuple[str, str]:
     """('جون 2026', 'June 2026') for '2026-06'."""
     year, m = int(month[:4]), int(month[5:7])
@@ -1515,7 +1995,15 @@ async def _pay_salary(cmd: _Cmd) -> Dict[str, Any]:
             return _result(intent, f"⚠️ {gone['name']} اب ملازم نہیں (inactive)، تنخواہ درج نہیں ہو گی۔ "
                                    f"({gone['name']} is no longer active.)", entities)
         return _result(intent, "⚠️ کس ملازم کو تنخواہ دینی ہے؟ (Which employee?)", entities)
+    other = _another_person(cmd.name_words, emp, cmd.employees + cmd.inactive_employees)
+    if other:
+        return _one_at_a_time(intent, emp, other)
     name = emp["name"]
+    if cmd.says(_ADVANCE_WORDS):  # an advance is not a finalized month's salary (UC-07)
+        return _result(intent, f"⚠️ پیشگی (ایڈوانس) تنخواہ آواز سے نہیں دی جاتی۔ تنخواہ پے رول سے دی جاتی ہے: مہینہ ختم ہونے پر "
+                               f"Payroll سکرین پر حساب لگا کر فائنل کریں، پھر {name} کی تنخواہ دیں۔ (An advance on salary is not "
+                               f"given by voice. Salary is paid from Payroll: finalize the month on the Payroll screen, then "
+                               f"pay {name}.)", entities)
     from app.services.payroll_service import get_payroll_runs, pay_payroll_line
     runs = sorted(await get_payroll_runs(), key=lambda r: r["month"])
 
@@ -1575,28 +2063,197 @@ async def _pay_salary(cmd: _Cmd) -> Dict[str, Any]:
 
 def _discount_from(tokens: List[str], subtotal: float) -> float:
     for value, _, e in _number_runs(tokens):
-        _, nxt, _ = _next_after(tokens, e)
+        _, nxt, nxt2 = _next_after(tokens, e)
         if nxt in _PERCENT:
             return round(subtotal * value / 100, 2)
-        if nxt in _DISCOUNT_WORDS:
+        if _discount_follows(nxt, nxt2):
             return float(value)
     return 0.0
 
 
-def _stated_price(tokens: List[str]) -> float:
+_PER_WORDS = {"fi", "per", "فی", "har"}
+_RATE_WORDS = {"hisaab", "hisab", "حساب", "rate", "ریٹ"}
+
+
+def _unit_rate(tokens: List[str]) -> Optional[Tuple[float, Optional[str], int, int]]:
+    """'140 rupay kilo', '140 ka kilo', '140 fi kilo', '140 ke hisaab se': a price per unit, as
+    (price, unit or None for the product's own unit, first token, last token)."""
+    n = len(tokens)
+    for value, s, e in _number_runs(tokens):
+        j = e + 1
+        money = j < n and tokens[j] in _MONEY
+        if money:
+            j += 1
+        if j >= n:
+            continue
+        if tokens[j] in _WORTH or tokens[j] in _PER_WORDS:
+            if j + 1 < n and tokens[j + 1] in _UNIT_OF:
+                return value, _UNIT_OF[tokens[j + 1]], s, j + 1
+            if tokens[j] in _WORTH and j + 1 < n and tokens[j + 1] in _RATE_WORDS:
+                return value, None, s, j + 1
+        elif money and tokens[j] in _UNIT_OF:
+            return value, _UNIT_OF[tokens[j]], s, j
+    return None
+
+
+def _stated_price(tokens: List[str], skip: Set[int] = frozenset()) -> float:
     """'2 kilo cheeni 250 rupay mein' / 'cheeni ki bori 6500 ki': the price the customer is charged (0 when none is said).
 
-    Only called when the quantity came from a unit, so 'N ki' here is the price, not a Rs.-worth line."""
-    for value, money, _, e in _amount_candidates(tokens):
+    Only called when the quantity came from a unit, so 'N ki' here is the price, not a Rs.-worth line.
+    Numbers in `skip` (a rate per unit, money paid now) are not the price."""
+    for value, money, s, e in _amount_candidates(tokens):
+        if s in skip:
+            continue
         _, nxt, _ = _next_after(tokens, e)
         if money or nxt in _IN_WORDS or nxt in _WORTH:
             return value
     return 0.0
 
 
+def _paid_now(tokens: List[str], skip: Set[int] = frozenset()) -> Tuple[float, Optional[int]]:
+    """'500 diye' / '500 cash diye' / 'naqad 500': money paid now in a sale, and where it was said."""
+    for value, _, s, e in _amount_candidates(tokens):
+        if s in skip:
+            continue
+        _, nxt, nxt2 = _next_after(tokens, e)
+        prev = tokens[s - 1] if s else ""
+        if (nxt in _PAID_CUES or (nxt in _TOOK_WORDS and nxt != "li")
+                or (nxt in _WALLET_WORDS and (not nxt2 or nxt2 in _PAID_CUES or nxt2 in _FROM_WORDS))
+                or (nxt in ("de", "دے") and (nxt2 in _GAVE_WORDS or nxt2 in _GONE_WORDS)) or prev in _CASH_WORDS):
+            return value, s
+    return 0.0, None
+
+
+def _left_on_khata(tokens: List[str]) -> float:
+    """'250 baqi likh do': the part of a sale left on the khata (0 when none is said)."""
+    for value, s, e in _number_runs(tokens):
+        _, nxt, _ = _next_after(tokens, e)
+        prev = tokens[s - 1] if s else ""
+        if nxt in _BALANCE_WORDS or (prev in _BALANCE_WORDS and nxt not in _PAID_CUES):
+            return value
+    return 0.0
+
+
+def _clause_from(tokens: List[str], i: int) -> int:
+    """Index of the last token of the clause that starts at i (up to 'aur', a comma or the end)."""
+    j = i
+    while j + 1 < len(tokens) and tokens[j + 1] not in _SPLIT_WORDS:
+        j += 1
+    return j
+
+
+def _pay_later_span(tokens: List[str]) -> Optional[Tuple[int, int]]:
+    """'paise baad mein', 'paise kal dega', 'paise nahi diye', 'baad mein de dega': the part of a sale
+    command saying it is not paid yet, as (first token, last token)."""
+    for i, t in enumerate(tokens):
+        if t not in _MONEY_NOUNS and t not in _LATER_WORDS:
+            continue
+        j = _clause_from(tokens, i)
+        clause = set(tokens[i:j + 1])
+        if t in _MONEY_NOUNS and clause & (_LATER_WORDS | _FUTURE | _NEGATION):
+            return i, j
+        if t in _LATER_WORDS and clause & _PAY_LATER_VERBS:
+            return i, j
+    return None
+
+
+def _rest_later_span(tokens: List[str]) -> Optional[Tuple[int, int]]:
+    """'Ali ne 500 diye, baqi kal dega': the part about the rest, which is for later; the payment is now."""
+    for i, t in enumerate(tokens):
+        if t in _BALANCE_WORDS:
+            j = _clause_from(tokens, i)
+            if set(tokens[i:j + 1]) & (_FUTURE | _LATER_WORDS):
+                return i, j
+    return None
+
+
+def _took_away(tokens: List[str]) -> bool:
+    """'2 kilo cheeni le gaya' / 'Ali ne 2 kilo cheeni li': a customer took goods (a sale, not stock coming in)."""
+    pairs = list(zip(tokens, tokens[1:]))
+    if any(a in ("le", "لے") and b in _GONE_WORDS for a, b in pairs):
+        return True
+    return bool(set(tokens) & {"ne", "نے"}) and bool(set(tokens) & _TOOK_WORDS)
+
+
 def _is_arrival(tokens: List[str]) -> bool:
     return bool(set(tokens) & _ARRIVAL) or any(
         a in ("aa", "آ") and b in ("gayi", "gaya", "gaye", "گئی", "گیا", "گئے") for a, b in zip(tokens, tokens[1:]))
+
+
+def _says_add_stock(tokens: List[str]) -> bool:
+    """'add karo', 'stock mein daalo', 'aaya', 'khareeda': stock is being added (not set, lowered or asked about)."""
+    if set(tokens) & _ADD_STOCK_WORDS or _is_arrival(tokens):
+        return True
+    for i, t in enumerate(tokens[:-1]):
+        if t in ("stock", "اسٹاک", "سٹاک") and tokens[i + 1] in (_IN_WORDS | {"me", "in"}):
+            if not (i + 2 < len(tokens) and tokens[i + 2] in _FROM_WORDS):  # "stock mein se nikalo"
+                return True
+    return False
+
+
+def _lowers_stock(tokens: List[str]) -> bool:
+    """'5 kilo kam karo', 'kharab ho gaya', 'nikalo': stock taken out, which voice does not record."""
+    if set(tokens) & _DECREASE_WORDS:
+        return True
+    return any(a in ("kam", "کم") and b in _DO_VERBS for a, b in zip(tokens, tokens[1:]))
+
+
+def _says_give(tokens: List[str]) -> bool:
+    """'do' / 'de do' / 'becho' said as a verb; in 'do kilo' / 'do sau' it is the number two."""
+    for i, t in enumerate(tokens):
+        if t in _GIVE_WORDS or t in _SELL_WORDS:
+            nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+            if t in ("do", "دو") and (nxt in _UNIT_OF or nxt in _MULTIPLIERS or _numberish(nxt)):
+                continue
+            return True
+    return False
+
+
+def _says_short(tokens: List[str]) -> bool:
+    """'cheeni 2 kilo kam hai', 'cheeni khatam ho gayi': stock running short. Not '20 kam' (Rs. 20 off) or a
+    trailing 'kam' ('2 kilo cheeni do thoda kam'), which asks for a lower price."""
+    for i, t in enumerate(tokens):
+        if t not in _LOW_WORDS:
+            continue
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        prev = tokens[i - 1] if i else ""
+        if not (nxt in _SHORT_AFTER or (not nxt and t not in ("kam", "کم"))):
+            continue
+        if _numberish(prev) or prev in _MONEY or prev in _WORTH:
+            continue
+        return True
+    return False
+
+
+def _price_said(tokens: List[str]) -> bool:
+    """'6000 ki', '6000 rupay': money said for goods (a cost), not only their quantity."""
+    if any(money for _, money, _, _ in _amount_candidates(tokens)):
+        return True
+    return any(_next_after(tokens, e)[1] in _WORTH and not (e + 1 < len(tokens) and tokens[e + 1] in _UNIT_OF)
+               for _, _, e in _number_runs(tokens))
+
+
+def _taken_off(tokens: List[str]) -> float:
+    """'Ali ka 200 maaf kar do', '50 chhod diye': an amount let go (Rs. 200)."""
+    for value, _, e in _number_runs(tokens):
+        _, nxt, nxt2 = _next_after(tokens, e)
+        if _discount_follows(nxt, nxt2):
+            return value
+    return 0.0
+
+
+def _paid_before_name(tokens: List[str], record: Dict[str, Any]) -> bool:
+    """'paid Hamza Traders 5000': the shop paid them. In 'Hamza Traders paid 5000' they paid the shop."""
+    name = set(_name_tokens(record.get("name") or ""))
+    said = [i for i, t in enumerate(tokens) if _canon(t) in name]
+    paid = [i for i, t in enumerate(tokens) if t in ("paid", "pay")]
+    return bool(said and paid and paid[0] < said[0])
+
+
+def _pays_whole_khata(cmd: _Cmd) -> bool:
+    """'Ali ne poora hisaab chuka diya': the whole balance paid, with no amount said."""
+    return (cmd.amount <= 0 and _from_person(cmd.tokens) and cmd.says(_FULL_WORDS)
+            and cmd.says(_KHATA_WORDS | _CREDIT_WORDS) and cmd.says(_REPAY_WORDS | _GAVE_WORDS | _PAY_WORDS))
 
 
 def _gives_money(cmd: _Cmd) -> bool:
@@ -1609,16 +2266,45 @@ def _gives_money(cmd: _Cmd) -> bool:
     return money_said or cmd.amount >= 50
 
 
+def _says_on_khata(cmd: _Cmd) -> bool:
+    """'udhaar' / 'khate mein'; 'Ali ke naam likh do'; 'paise baad mein / kal dega / nahi diye': not paid now."""
+    if cmd.says(_CREDIT_WORDS) or _pay_later_span(cmd.tokens) is not None:
+        return True
+    if cmd.wallet_said() or cmd.says(_BILL_WORDS | {"parchi", "receipt", "پرچی", "رسید"}):  # "bill likh do": a bill
+        return False
+    return cmd.says(_WRITE_WORDS) or cmd.pair(_WORTH, _NAME_WORD)
+
+
+def _one_amount_only(intent: str, cmd: _Cmd, entities: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """'Ali ne 500 aur Raza ne 300 diye', '300 cash aur 200 jazzcash': two payments, never merged into one."""
+    values = [v for v, _, _, _ in _amount_candidates(cmd.tokens)]
+    if len(values) < 2:
+        return None
+    ur, en = " اور ".join(_rs(v) for v in values), " and ".join(_rs(v) for v in values)
+    return _result(intent, f"⚠️ ایک کمانڈ میں ایک ہی رقم بولیں: {ur} سنائی دیے۔ ہر ادائیگی الگ بولیں یا کل رقم بولیں۔ "
+                           f"(I heard more than one amount: {en}. Say each payment separately, or say the total.)",
+                   dict(entities, amounts=values))
+
+
+def _one_person_only(intent: str, c: Dict[str, Any]) -> Dict[str, Any]:
+    return _result(intent, f"⚠️ ایک وقت میں ایک کسٹمر کا بولیں: '{c['name']}' ایک ہی کسٹمر ہے۔ "
+                           f"(Say one customer at a time; '{c['name']}' is a single customer.)")
+
+
 async def _create_order(cmd: _Cmd) -> Dict[str, Any]:
     intent = "create_order"
-    is_credit = cmd.says(_CREDIT_WORDS)
-    method = "credit" if is_credit else cmd.wallet
+    is_credit = _says_on_khata(cmd)
     if cmd.says(_RETURN_WORDS):
         return _result(intent, "↩️ واپسی آواز سے درج نہیں ہوتی۔ آرڈر کی سکرین سے Return کریں۔ "
                                "(Returns are recorded from the order screen.)")
-    if _is_arrival(cmd.tokens):
+    if _is_arrival(cmd.tokens) and not _took_away(cmd.tokens):
         return _result(intent, "📦 یہ مال آنے کی بات لگتی ہے، فروخت نہیں۔ اسٹاک کے لیے بولیں: '50 kilo cheeni stock add karo'۔ "
                                "(This sounds like stock arriving, not a sale. Say '50 kilo cheeni stock add karo'.)")
+    if cmd.says(_DECREASE_WORDS) and not _says_give(cmd.tokens):  # "5 kilo cheeni kharab ho gayi": not a sale
+        # ("2 ande do, purane toot gaye the" gives two new ones: a sale)
+        return _result(intent, "⚠️ خراب یا ضائع مال فروخت نہیں۔ اسٹاک سے نکالنا ہو تو Inventory سکرین سے Adjust Stock کریں۔ "
+                               "(Spoiled or lost goods are not a sale. To take them out of stock, use Adjust Stock on the "
+                               "Inventory screen.)")
     li = _line_items(cmd.tokens, cmd.products)
     if li.ambiguous:
         return _ask_which(intent, li.ambiguous[0], prompt=None)
@@ -1635,6 +2321,11 @@ async def _create_order(cmd: _Cmd) -> Dict[str, Any]:
     if cmd.customer_options:
         return _ask_which(intent, cmd.customer_options)
     c = cmd.customer
+    if c and _name_split(cmd.tokens, c):
+        return _one_person_only(intent, c)
+    other = _another_person(cmd.name_words, c, cmd.customers)
+    if other:
+        return _one_at_a_time(intent, c, other)
     buyer = None if c else cmd.named_buyer()  # "Tariq ko ..." when there is no customer called Tariq
     if is_credit and not c:
         if buyer:
@@ -1656,7 +2347,19 @@ async def _create_order(cmd: _Cmd) -> Dict[str, Any]:
     subtotal = round(subtotal, 2)
     discount = _discount_from(cmd.tokens, subtotal) + li.rounding
     note = ""
-    stated = 0.0 if (li.worth_used or len(li.lines) != 1) else _stated_price(cmd.tokens)
+    one_line = len(li.lines) == 1 and not li.worth_used
+    rate = _unit_rate(cmd.tokens) if one_line else None
+    skip: Set[int] = set(range(rate[2], rate[3] + 1)) if rate else set()
+    paid, paid_at = _paid_now(cmd.tokens, skip)
+    if paid_at is not None:
+        skip.add(paid_at)
+    stated = 0.0
+    if one_line and rate:  # "140 rupay kilo": the price is the rate times the quantity
+        p, qty, _ = li.lines[0]
+        per = _to_product_units(1.0, rate[1], _unit_name(p.get("unit") or "")) if rate[1] else 1.0
+        stated = round(qty * rate[0] / per, 2) if per else 0.0
+    elif one_line:
+        stated = _stated_price(cmd.tokens, skip)
     if stated > 0 and stated < subtotal - discount:
         discount = subtotal - stated  # a lower price agreed with the customer is a discount
     elif stated > subtotal - discount + 0.5:
@@ -1667,31 +2370,67 @@ async def _create_order(cmd: _Cmd) -> Dict[str, Any]:
         return _result(intent, f"⚠️ رعایت ({_rs(discount)}) بل ({_rs(subtotal)}) سے زیادہ ہے۔ "
                                f"(The discount is more than the bill.)")
     total = round(subtotal - discount, 2)
-    if (is_credit and c and cmd.role != "owner" and float(c.get("credit_limit") or 0) > 0
-            and float(c.get("balance_due", 0) or 0) + total > float(c["credit_limit"])):
+
+    # Money paid now: all of it (cash or a wallet), part of it (the rest on the khata), or none (khata).
+    method = "credit" if is_credit else cmd.wallet
+    left = 0.0 if paid else _left_on_khata(cmd.tokens)
+    if not paid and 0 < left < total:
+        paid = round(total - left, 2)
+    change = 0.0
+    if paid > 0:
+        if paid < total - 0.005:
+            if not c:
+                return _result(intent, f"{_rs(paid)} ابھی ملے، باقی {_rs(total - paid)} کس کسٹمر کے کھاتے میں لکھنا ہے؟ "
+                                       f"({_rs(paid)} paid now; whose khata should the other {_rs(total - paid)} go on?)",
+                               follow_up_prompt="ASK_NAME")
+            method = "partial"
+        elif c and (paid > total + 0.005 or is_credit):
+            return _result(intent, f"⚠️ بل {_rs(total)} ہے اور آپ نے {_rs(paid)} وصولی کہی۔ فروخت اور کھاتے کی ادائیگی الگ الگ بولیں۔ "
+                                   f"(The bill is {_rs(total)} but you said {_rs(paid)} was paid. Say the sale and the "
+                                   f"khata payment separately.)")
+        else:
+            method, change = cmd.wallet, round(paid - total, 2)
+    is_credit = method == "credit"
+    on_khata = total if is_credit else round(total - paid, 2) if method == "partial" else 0.0
+    if (on_khata > 0 and c and cmd.role != "owner" and float(c.get("credit_limit") or 0) > 0
+            and float(c.get("balance_due", 0) or 0) + on_khata > float(c["credit_limit"])):
         return _result(intent, f"⚠️ {c['name']} کی ادھار حد (Rs. {float(c['credit_limit']):.0f}) سے زیادہ ہو جائے گا، صرف مالک منظور کر سکتا ہے۔ "
                                f"(This goes over {c['name']}'s credit limit; only the owner can allow it.)")
     cust_name = c["name"] if c else "Walk-in Customer"
     if buyer:
         note += (f" ('{buyer}' نام کا کسٹمر نہیں ملا، یہ واک اِن فروخت ہو گی۔)"
                  f" ('{buyer}' is not a customer; this is recorded as a walk-in sale.)")
-    entities = {"items": items, "customer": cust_name, "payment_method": method, "estimated_total": total, "discount": discount}
-    disc_text = f" (رعایت: {_rs(discount)})" if discount >= 0.5 else ""
+    if change >= 0.5:
+        note += f" (کسٹمر کو {_rs(change)} بقایا واپس کریں۔) (Give back {_rs(change)} change.)"
+    entities: Dict[str, Any] = {"items": items, "customer": cust_name, "payment_method": method, "estimated_total": total,
+                                "discount": discount}
+    if paid > 0:
+        entities["paid_now"] = paid
+    # the cents that make a Rs.-worth line cost exactly what was said ("500 ke chawal") are not shown as a discount
+    disc_text = f" (رعایت: {_rs(discount)})" if discount - li.rounding >= 0.5 else ""
+    what = f"{', '.join(items)} ({_rs(total)}{disc_text})"
     if is_credit:
-        confirm = f"{cust_name} کے کھاتے ({method.upper()}) میں {', '.join(items)} ({_rs(total)}{disc_text}) ادھار درج کریں؟{note}"
+        confirm = f"{cust_name} کے کھاتے ({method.upper()}) میں {what} ادھار درج کریں؟{note}"
+    elif method == "partial":
+        confirm = (f"{cust_name} کے لیے {what}: {_rs(paid)} ابھی ({cmd.wallet.upper()})، {_rs(on_khata)} کھاتے میں ادھار۔ "
+                   f"درج کریں؟ ({_rs(paid)} paid now, {_rs(on_khata)} on the khata.){note}")
     else:
-        confirm = f"{cust_name} ({method.upper()}) کے لیے {', '.join(items)} ({_rs(total)}{disc_text}) فروخت ریکارڈ کریں؟{note}"
+        confirm = f"{cust_name} ({method.upper()}) کے لیے {what} فروخت ریکارڈ کریں؟{note}"
     plan = {"customer_id": c["id"] if c else None, "method": method, "discount": discount, "total": total,
             "lines": [[_pid(p), q] for p, q, _ in li.lines]}
+    if method == "partial":
+        plan.update(paid_now=paid, wallet=cmd.wallet)
 
     async def write():
         order = await create_order(OrderCreate(
             line_items=[OrderLineItem(product_id=_pid(p), quantity=q) for p, q, _ in li.lines],
-            discount=discount, payment_method=method, amount_paid_now=0.0 if is_credit else total,
+            discount=discount, payment_method=method,
+            amount_paid_now=0.0 if is_credit else paid if method == "partial" else total,
+            wallet=cmd.wallet if method == "partial" else None,
             customer_id=c["id"] if c else None, client_id=cmd.client_id,
         ), created_by=cmd.user.get("_id"), allow_over_limit=cmd.role == "owner")
         saved = float(order.get("total_amount", total) or 0)
-        khata = f" ({c['name']} کے کھاتے میں درج)" if c and is_credit else ""
+        khata = f" ({c['name']} کے کھاتے میں {_rs(on_khata)} درج)" if c and on_khata > 0 else ""
         return (f"✅ فروخت کا آرڈر مکمل ہوا{khata}! آئٹمز: {', '.join(items)}۔ کل بل: {_rs(saved)}{disc_text}۔",
                 dict(entities, estimated_total=saved, order_id=order.get("id")))
 
@@ -1743,22 +2482,199 @@ _BLOCK_REPLIES = {
                 "(This sounds like a question, so nothing was recorded.)",
     "future": "🕒 یہ آئندہ کی بات لگتی ہے، اس لیے ابھی کچھ درج نہیں کیا۔ جب ہو جائے تب بولیں۔ "
               "(This sounds like something for later, so nothing was recorded yet.)",
+    "request": "⚠️ یہ مانگنے کی بات لگتی ہے، دینے یا لینے کی نہیں، اس لیے کچھ درج نہیں کیا۔ "
+               "(This sounds like someone asking for it, not a payment or sale, so nothing was recorded.)",
 }
 
 
 def _blocked(tokens: List[str]) -> Optional[str]:
-    """Why a money or stock command must not be recorded: a 'not', a question or a promise."""
+    """Why a money or stock command must not be recorded: a 'not', a question, a request ('maange') or a
+    promise or condition ('dega', 'agar')."""
     words = set(tokens)
     if words & _NEGATION:
         return "not"
     if words & _QUESTION or (tokens and tokens[0] == "کیا"):
         return "question"
+    if words & _REQUEST_WORDS:
+        return "request"
     pairs = set(zip(tokens, tokens[1:]))
-    if words & _FUTURE or any((a in ("dena", "deni", "dene", "دینا", "دینی", "دینے") and b in ("hai", "hain", "he", "ہے", "ہیں"))
-                              or (a in ("dene", "دینے") and b in ("wala", "wali", "wale", "والا", "والی", "والے"))
-                              for a, b in pairs):
+    if words & _FUTURE or words & _CONDITIONAL or any(
+            (a in ("dena", "deni", "dene", "دینا", "دینی", "دینے") and b in ("hai", "hain", "he", "ہے", "ہیں"))
+            or (a in ("dene", "دینے") and b in ("wala", "wali", "wale", "والا", "والی", "والے"))
+            or (a in _LATER_WORDS and b in (_IN_WORDS | {"me"})) for a, b in pairs):
         return "future"
     return None
+
+
+def _tokens_to_check(tokens: List[str], intent: str) -> List[str]:
+    """The words that decide a block: in a sale 'paise baad mein dega' only says it goes on the khata, and in
+    a payment 'baqi kal dega' is about the rest; neither makes the sale or payment itself a promise."""
+    span = (_pay_later_span(tokens) if intent == "create_order"
+            else _rest_later_span(tokens) if intent == "record_payment" else None)
+    return tokens[:span[0]] + tokens[span[1] + 1:] if span else tokens
+
+
+def _salary_answer(result: Dict[str, Any]) -> str:
+    """A question about a salary answered from payroll, without paying anything."""
+    e = result.get("entities") or {}
+    if not result.get("needs_confirmation") or not e.get("month"):
+        return result.get("reply") or _BLOCK_REPLIES["question"]  # already paid, not finalized, which employee
+    ur, en = _month_label(e["month"])
+    who, amount = e.get("person", ""), float(e.get("amount") or 0)
+    return (f"💰 {who} کی {ur} کی تنخواہ {_rs(amount)} ہے، ابھی ادا نہیں ہوئی۔ ادا کرنی ہو تو بولیں '{who} ki tankhwah de do'۔ "
+            f"({who}'s salary for {en} is {_rs(amount)} as in Payroll, not paid yet.)")
+
+
+_PRICE_WORDS = set("rate price qeemat keemat qimat ریٹ قیمت".split())
+_SELL_WORDS = set("becho bech bechna bechdo sell give dena dijiye dijie دینا دیجیے بیچو بیچ".split())
+_OWE_WORDS = set("dena dene deni dain owe owes owed due دینا دینے دینی".split())
+_ME_WORDS = set("mujhe mujhay mujhko mujhay hamein humein hamain مجھے ہمیں".split())
+
+
+def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tuple[str, bool]:
+    """Corrects the classifier where the people, products and amounts in the command settle the
+    question, and reads what it was unsure of from them. A wrong guess here can only lead to a
+    proposal the user sees and confirms, or to an explanation; nothing is written."""
+    li = _line_items(cmd.tokens, cmd.products)
+    words = cmd.words
+    named_customer = bool(cmd.customer or cmd.customer_options)
+    from_person = _from_person(cmd.tokens)
+    category = any(words & vocab for _, vocab in _EXPENSE_CATEGORIES)
+    emp, emp_options = _match_person(cmd.name_words, set(), cmd.employees)
+    gone, _ = _match_person(cmd.name_words, set(), cmd.inactive_employees)
+    staff_named = bool(emp or emp_options or gone)
+
+    # The whole khata paid ("Ali ne poora hisaab chuka diya") or part of it let go ("Ali ka 200 maaf kar do"):
+    # the payment handler proposes the balance, or explains that a khata is not lowered without money.
+    if (named_customer and not li.lines and predicted in ("unknown", "check_balance", "record_payment", "create_order")
+            and (_pays_whole_khata(cmd) or _taken_off(cmd.tokens) > 0)):
+        return "record_payment", False
+    # Goods given on the khata with only their worth ("Ali ko 500 ka saman udhaar diya") are a sale whose items
+    # are asked for, not a question about the balance.
+    if (predicted in ("unknown", "check_balance") and named_customer and not li.lines and cmd.amount > 0
+            and not from_person and words & (_GIVE_WORDS | _GAVE_WORDS | {"di", "دی"})
+            and words & (_CREDIT_WORDS | _GOODS_WORDS)):
+        return "create_order", False
+    # How much a known customer or supplier owes, asked when the model is unsure: "Hamza Traders ka kitna dena hai".
+    if (predicted == "unknown" and not li.lines and cmd.amount <= 0 and cmd.says(_QUESTION)
+            and words & (_KHATA_WORDS | _BALANCE_WORDS | _OWE_WORDS)
+            and (named_customer or cmd.supplier or cmd.supplier_options)):
+        return "check_balance", False
+    # Someone's phone number, asked when the model is unsure: "Ali ka number kya hai", "Hamza Traders ka number".
+    if (predicted in ("unknown", "check_balance") and not li.lines and cmd.amount <= 0 and not cmd.phones
+            and words & _PHONE_WORDS and (named_customer or cmd.supplier or cmd.supplier_options)):
+        return "call_customer", False
+    # Money from a known customer, said when the model is unsure: "Ali ne kal tak ka sara udhaar 1200 de diya".
+    if (predicted == "unknown" and cmd.customer and from_person and cmd.amount > 0 and not li.lines
+            and words & (_GAVE_WORDS | _REPAY_WORDS) and not words & _TO_WORDS):
+        return "record_payment", False
+    # A known customer's khata (read-only): "Ali ka khata batao", "Raza ka khata" (not a new customer).
+    if (predicted in ("unknown", "check_balance") and named_customer and not li.lines
+            and (words & _KHATA_WORDS or any(ph in raw_text.lower() for ph in _STATEMENT_PHRASES))):
+        return "check_balance", False
+    if predicted == "add_customer" and named_customer and not cmd.says(_NEW_WORDS):
+        return "check_balance", False
+    # Change to give back: "customer ne 5000 diye bill 3200 hai", "500 ka note 230 ka saman".
+    if (predicted in ("unknown", "add_customer", "record_payment", "create_order") and not named_customer
+            and not category and not li.lines and words & (_NOTE_WORDS | _BILL_WORDS)
+            and len(_number_runs(cmd.tokens)) >= 2):
+        return "calculate_change", False
+    # Money from someone ("Haji sahab ne 1000 diye") is a customer paying, not a supplier being paid.
+    cust_top = _top_score(cmd.name_words, cmd.phones, cmd.customers)
+    sup_top = _top_score(cmd.name_words, cmd.phones, cmd.suppliers)
+    if predicted == "supplier_payment" and from_person and not words & _TO_WORDS and named_customer and cust_top >= sup_top:
+        return "record_payment", False
+    # Money to a supplier: "Hamza ko 5000 ada kiye", "Al-Noor ko 2000 jazzcash se diye".
+    if (predicted in ("unknown", "record_payment", "create_order") and words & _TO_WORDS and not from_person
+            and cmd.amount > 0 and not li.lines and sup_top > cust_top):
+        return "supplier_payment", False
+    if (predicted == "unknown" and cmd.supplier and sup_top > cust_top and cmd.amount > 0 and not li.lines
+            and not from_person and (cmd.says({"ada", "adaa", "ادا"}) or _paid_before_name(cmd.tokens, cmd.supplier))):
+        return "supplier_payment", False  # "paid Hamza Traders 5000" (but "Hamza Traders paid 5000" is money in)
+    # Staff: an advance or a salary ("Bilal ko 5000 advance do"), or attendance ("Bilal late aaya", "Imam Din aaya",
+    # an employee's own "main aa gaya hoon"); never when goods or an amount are named ("Ali aaya, 500 de gaya").
+    if (staff_named and cmd.says(_ADVANCE_WORDS | _SALARY_WORDS)
+            and predicted in ("unknown", "record_payment", "add_expense", "supplier_payment", "create_order")):
+        return "pay_salary", False
+    attends = cmd.says(_ATTEND_WORDS) or _is_arrival(cmd.tokens)
+    if (attends and not li.lines and cmd.amount <= 0 and predicted in ("unknown", "add_stock", "create_order", "record_payment")
+            and (staff_named or (cmd.role == "employee" and cmd.says(_SELF_WORDS)))):
+        return "mark_attendance", False
+    # Money that came from a customer: "Ali ka 500 aa gaya", "Ali ki payment aa gayi 500".
+    if (predicted == "unknown" and cmd.customer and cmd.amount > 0 and _is_arrival(cmd.tokens) and not li.lines
+            and not words & _TO_WORDS):
+        return "record_payment", False
+    # "علی کو 500 کیش سے دیے" when the model is unsure: money given to a customer gets its answer (it is
+    # never saved) instead of "say again". Only without "ne"/"se", so the handler can only explain.
+    if (predicted == "unknown" and words & (_GAVE_WORDS | _GIVE_WORDS) and not from_person and not li.lines
+            and _gives_money(cmd)):
+        return "record_payment", False
+    # Goods with their quantity in a "payment" ("Ali ko 5 kilo cheeni di 500 diye baqi udhaar",
+    # "Ali ne 2 kilo cheeni ke 300 diye") are a sale, paid in full or in part.
+    if predicted == "record_payment" and li.spoken() and not cmd.says(_RETURN_WORDS):
+        return "create_order", False
+    # "15000 ka kharcha salary mein likho": a salary, which goes through payroll (UC-07, Table 4.16). As a
+    # plain expense, payroll would pay it again at the end of the month.
+    if predicted == "add_expense" and words & _SALARY_WORDS:
+        return "pay_salary", low_confidence
+    # A customer who came and took goods is a sale ("Ali aaya aur 2 kilo cheeni le gaya"), not stock arriving.
+    if predicted == "add_stock" and named_customer and _took_away(cmd.tokens):
+        return "create_order", False
+    # Asking to see stock ("چینی کا اسٹاک بتاؤ") is a stock check, not an addition; also when the model is
+    # unsure and a product and the word stock are named ("Surf ka stock batao").
+    if (predicted == "add_stock" and not _says_add_stock(cmd.tokens)
+            and (cmd.says(_SHOW_WORDS) or _blocked(cmd.tokens) == "question")):
+        return "check_stock", False
+    if (predicted == "unknown" and li.lines and not li.spoken() and words & _STOCK_NOUNS and not named_customer
+            and not _says_add_stock(cmd.tokens) and (cmd.says(_SHOW_WORDS) or _blocked(cmd.tokens) == "question")):
+        return "check_stock", False
+    # Goods and their quantity with no word for adding to stock ("ek darjan ande") are a sale, shown to confirm.
+    if (predicted == "add_stock" and not _says_add_stock(cmd.tokens) and not _lowers_stock(cmd.tokens) and li.spoken()
+            and not words & (_STOCK_NOUNS | {"set", "سیٹ"}) and _blocked(cmd.tokens) != "question"):
+        return "create_order", False
+    # Goods put into stock with no buyer, money or giving said ("50 kilo cheeni jama karo") are not a sale.
+    if (predicted in ("create_order", "unknown") and not named_customer and li.spoken() and cmd.says(_STOCK_IN_WORDS)
+            and cmd.amount <= 0 and not cmd.says(_GIVE_WORDS | _GAVE_WORDS | _BILL_WORDS | {"di", "دی", "becho", "bech", "sell"})
+            and not _took_away(cmd.tokens)):
+        return "add_stock", False
+    # "cheeni 2 kilo kam hai", "kaun sa maal khatam hai": stock running short is shown, never sold or added.
+    if (predicted in ("unknown", "create_order", "add_stock") and _says_short(cmd.tokens) and not named_customer
+            and cmd.amount <= 0 and not _says_give(cmd.tokens)):
+        if li.lines:
+            return "check_stock", False
+        if words & _STOCK_NOUNS:
+            return "restock_list", False
+    # "aaj ka kharcha kitna hai": a question about expenses is answered by the report.
+    if (predicted in ("unknown", "add_expense") and cmd.amount <= 0 and cmd.says(_EXPENSE_WORDS)
+            and (cmd.says(_QUESTION) or cmd.says(_SHOW_WORDS))):
+        return "run_report", False
+    # Goods broken, spoiled or stolen ("2 anday toot gaye"): the stock handler explains how to write them off.
+    if (predicted in ("create_order", "unknown") and li.spoken() and cmd.says(_LOSS_WORDS) and not named_customer
+            and not _says_give(cmd.tokens) and cmd.amount <= 0):
+        return "add_stock", False
+    if predicted != "unknown":
+        return predicted, low_confidence
+
+    # The classifier was unsure: what the command names decides.
+    unit_said = any(t in _UNIT_OF for t in cmd.tokens)
+    if category and cmd.amount >= 10 and not (li.lines and unit_said):  # "bijli ka bill 2000", "chai 200"
+        return "add_expense", False
+    if li.spoken():
+        if _lowers_stock(cmd.tokens) or (_is_arrival(cmd.tokens) and not _took_away(cmd.tokens)):
+            return "add_stock", False  # "2 bori atta aayi hai"; "5 kilo cheeni kharab ho gayi" is explained there
+        if cmd.says(_QUESTION) or cmd.says(_PRICE_WORDS):  # "2 kilo cheeni kitne ki hai"
+            return "check_price", False
+        return "create_order", False  # "2 sabun do", "cheeni 2", "2 کلو چینی 1 کلو چاول دو"
+    if (low_confidence and li.lines and cmd.says(_GIVE_WORDS | _SELL_WORDS) and not cmd.says(_QUESTION | _PRICE_WORDS)
+            and not cmd.says(_ME_WORDS)):  # "50 wala sabun do": one, shown to confirm ("mujhe chai pila do" is not a sale)
+        return "create_order", False
+    if li.problems and _says_give(cmd.tokens) and not cmd.says(_ME_WORDS):  # "100 ka sabun do": the sale explains why not
+        return "create_order", False
+    if words & _EARN_WORDS and not named_customer:  # "aaj kitna kamaya"
+        return "run_report", False
+    if words & _STOCK_NOUNS and words & _LOW_WORDS:  # "kaun sa maal kam hai"
+        return "restock_list", False
+    return predicted, low_confidence
 
 
 def _refused(intent: str, raw_text: str) -> Dict[str, Any]:
@@ -1806,29 +2722,17 @@ async def classify_and_execute_intent(
     if low_confidence:
         predicted = "unknown"
 
+    from app.services.inventory_service import get_suppliers
     cmd.products = await get_products()
+    cmd.name_words = _people_words(cmd.tokens, cmd.products)
     cmd.customers = await get_customers()
     staff = await get_employees()
     cmd.employees = [e for e in staff if e.get("active", True)]
     cmd.inactive_employees = [e for e in staff if not e.get("active", True)]
+    cmd.suppliers = await get_suppliers()
     cmd.customer, cmd.customer_options = _match_person(cmd.name_words, cmd.phones, cmd.customers)
-
-    # "Ali ka khata batao" / "Ali ka record do": a named customer's khata (read-only).
-    if (predicted in ("unknown", "check_balance") and (cmd.customer or cmd.customer_options)
-            and (cmd.words & _KHATA_WORDS or any(ph in raw_text.lower() for ph in _STATEMENT_PHRASES))
-            and not _line_items(cmd.tokens, cmd.products).lines):
-        predicted, low_confidence = "check_balance", False
-
-    # "علی کو 500 کیش سے دیے" when the model is unsure: money given to a customer gets its answer (it is
-    # never saved) instead of "say again". Only without "ne"/"se", so the handler can only explain.
-    if (predicted == "unknown" and cmd.words & (_GAVE_WORDS | _GIVE_WORDS) and not _from_person(cmd.tokens)
-            and _gives_money(cmd)):
-        predicted, low_confidence = "record_payment", False
-
-    # "15000 ka kharcha salary mein likho": a salary, which goes through payroll (UC-07, Table 4.16). As a
-    # plain expense, payroll would pay it again at the end of the month.
-    if predicted == "add_expense" and cmd.words & _SALARY_WORDS:
-        predicted = "pay_salary"
+    cmd.supplier, cmd.supplier_options = _match_person(cmd.name_words, cmd.phones, cmd.suppliers)
+    predicted, low_confidence = _route(cmd, predicted, low_confidence, raw_text)
 
     intent = predicted if predicted in _HANDLERS else "unknown"
     if execute and expected_intent and intent != expected_intent:
@@ -1838,14 +2742,20 @@ async def classify_and_execute_intent(
     elif intent == "unknown":
         result = _result("unknown", _UNSURE_REPLY if low_confidence else _HELP_REPLY, {"raw_text": raw_text})
     else:
-        reason = _blocked(cmd.tokens) if intent in _BLOCKABLE else None
+        reason = None
+        if intent in _BLOCKABLE:
+            reason = _blocked(_tokens_to_check(cmd.tokens, intent))
+        elif intent == "mark_attendance":  # "nahi aaya" is an absence, but a question or a promise is not
+            reason = _blocked([t for t in cmd.tokens if t not in _NEGATION])
         if reason and execute:
             raise VoiceActionChanged()
         cmd.execute = execute and not reason
         result = await _HANDLERS[intent](cmd)
         if reason:
-            result.update(reply=_BLOCK_REPLIES[reason], needs_confirmation=False, confirm_message=None,
-                          plan=None, follow_up_prompt=None)
+            reply = _BLOCK_REPLIES[reason]
+            if intent == "pay_salary" and reason == "question":  # "Bilal ki tankhwah kitni bani"
+                reply = _salary_answer(result)
+            result.update(reply=reply, needs_confirmation=False, confirm_message=None, plan=None, follow_up_prompt=None)
 
     if execute and not result.get("done"):
         if result.get("refused"):

@@ -99,6 +99,9 @@ class InMemoryCollection:
         if "_id" not in d:
             import uuid
             d["_id"] = str(uuid.uuid4())
+        elif any(x.get("_id") == d["_id"] for x in self.docs):  # MongoDB's unique _id index
+            from pymongo.errors import DuplicateKeyError
+            raise DuplicateKeyError(f"E11000 duplicate key error: _id {d['_id']!r}")
         self.docs.append(d)
         class InsertOneResult:
             inserted_id = d["_id"]

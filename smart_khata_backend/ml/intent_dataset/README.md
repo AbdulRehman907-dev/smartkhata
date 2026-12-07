@@ -39,6 +39,14 @@ Current results (`data/cross_validation.json`, 5 splits, unseen patterns):
 On sentences close to the training patterns accuracy is close to 100%; the
 held-out-pattern score is the strict, honest figure.
 
+**Tried and not kept (Dec 2026):** 37 extra patterns for phrasings the model was
+unsure of in the voice break tests. Held-out accuracy fell on all 5 paired seeds
+(by 5 points on average), and 4 commands the current model gets right fell below
+the threshold. The rules in `app/services/ai_service.py` handle those phrasings
+instead. Comparing two template sets is noisy: one random generator is shared
+across intents, so adding patterns to one intent changes which patterns are held
+out for every intent after it. Compare over several seeds, the same for both sets.
+
 ## Retraining (seconds)
 
 ```powershell

@@ -21,6 +21,17 @@ def _today_local() -> str:
     return (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")
 
 
+def _pk_days(start_date: str, end_date: str) -> Dict[str, str]:
+    """Pakistan days as bounds on saved UTC timestamps: a Pakistan day runs from 19:00 UTC the day before, so a
+    sale at 1:30 am counts on its own day. A bare date (one typed in) still falls inside its own day."""
+    try:
+        start = datetime.strptime(start_date[:10], "%Y-%m-%d") - timedelta(hours=5)
+        end = datetime.strptime(end_date[:10], "%Y-%m-%d") + timedelta(hours=19)
+    except (TypeError, ValueError):
+        raise ValueError("Dates must look like YYYY-MM-DD.")
+    return {"$gte": start.strftime("%Y-%m-%dT%H:%M:%S"), "$lt": end.strftime("%Y-%m-%dT%H:%M:%S")}
+
+
 class InsufficientBalanceError(ValueError):
     pass
 
@@ -214,10 +225,10 @@ def _returns_value_and_cogs(returns: List[Dict[str, Any]]) -> tuple:
 
 async def get_dashboard_metrics() -> Dict[str, Any]:
     db = get_database()
-    today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = _pk_days(_today_local(), _today_local())  # the shop's day, in Pakistan time
 
-    today_orders = await db["orders"].find({"created_at": {"$regex": f"^{today_prefix}"}}).to_list(2000)
-    today_returns = await db["returns"].find({"created_at": {"$regex": f"^{today_prefix}"}}).to_list(2000)
+    today_orders = await db["orders"].find({"created_at": today}).to_list(2000)
+    today_returns = await db["returns"].find({"created_at": today}).to_list(2000)
     ret_value, ret_cogs = _returns_value_and_cogs(today_returns)
 
     today_revenue = sum(o.get("total_amount", 0.0) for o in today_orders) - ret_value
@@ -225,7 +236,7 @@ async def get_dashboard_metrics() -> Dict[str, Any]:
     today_profit = max(0.0, today_revenue - cogs)
     cash_collected_from_orders = sum(o.get("amount_paid_now", 0.0) for o in today_orders)
 
-    today_khata_payments = await db["customer_payments"].find({"date": {"$regex": f"^{today_prefix}"}}).to_list(2000)
+    today_khata_payments = await db["customer_payments"].find({"date": today}).to_list(2000)
     cash_collected_from_khata = sum(p.get("amount", 0.0) for p in today_khata_payments)
     total_cash_collected = cash_collected_from_orders + cash_collected_from_khata
 
@@ -259,17 +270,17 @@ async def get_dashboard_metrics() -> Dict[str, Any]:
 async def get_financial_summary(start_date: str, end_date: str) -> Dict[str, Any]:
     """Revenue net of returns, COGS, gross profit, expenses, and net profit (FR-10)."""
     db = get_database()
-    end = end_date + "T23:59:59"
+    days = _pk_days(start_date, end_date)
 
-    orders = await db["orders"].find({"created_at": {"$gte": start_date, "$lte": end}}).to_list(10000)
-    returns = await db["returns"].find({"created_at": {"$gte": start_date, "$lte": end}}).to_list(10000)
+    orders = await db["orders"].find({"created_at": days}).to_list(10000)
+    returns = await db["returns"].find({"created_at": days}).to_list(10000)
     ret_value, ret_cogs = _returns_value_and_cogs(returns)
 
     total_revenue = sum(o.get("total_amount", 0.0) for o in orders) - ret_value
     cogs = _order_cogs(orders) - ret_cogs
     gross_profit = total_revenue - cogs
 
-    expenses = await db["expenses"].find({"date": {"$gte": start_date, "$lte": end}}).to_list(10000)
+    expenses = await db["expenses"].find({"date": days}).to_list(10000)
     total_expenses = sum(
         e.get("amount", 0.0) for e in expenses
         if (e.get("category") or "").lower() not in NON_PROFIT_EXPENSE_CATEGORIES

@@ -3,6 +3,7 @@ import uuid
 import tempfile
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
+from pymongo.errors import DuplicateKeyError
 from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse, VoiceConfirmRequest, utc_now_iso
 from app.auth.dependencies import require_employee_or_owner, require_owner
 from app.auth.security import create_access_token, decode_access_token
@@ -113,10 +114,13 @@ async def confirm_voice_action(
         db = get_database()
         if await db["voice_actions"].find_one({"_id": jti}):
             raise HTTPException(status_code=409, detail="This command has already been carried out.")
-        await db["voice_actions"].insert_one({
-            "_id": jti, "intent": claims["intent"], "text": claims["text"],
-            "user_id": current_user["_id"], "created_at": utc_now_iso(),
-        })
+        try:
+            await db["voice_actions"].insert_one({
+                "_id": jti, "intent": claims["intent"], "text": claims["text"],
+                "user_id": current_user["_id"], "created_at": utc_now_iso(),
+            })
+        except DuplicateKeyError:  # a second tap of the same Confirm that reached the check before the first was saved
+            raise HTTPException(status_code=409, detail="This command has already been carried out.")
         return await classify_and_execute_intent(
             claims["text"], claims.get("context") or None, user=current_user, execute=True, action_id=jti,
             expected_plan=claims.get("plan"), expected_intent=claims["intent"],

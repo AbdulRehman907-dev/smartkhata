@@ -1,10 +1,10 @@
 """Returns, wallets, credit limits, and offline sync (SRS FR-03, FR-04, FR-08, FR-10, FR-13)."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest  # type: ignore
 from httpx import AsyncClient  # type: ignore
 
-TODAY = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+TODAY = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")  # reports count Pakistan days
 
 
 async def _setup(client, h, stock=20.0, price=100.0, buy=80.0, credit_limit=0.0):

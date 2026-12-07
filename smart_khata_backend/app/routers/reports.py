@@ -17,4 +17,7 @@ async def get_summary_report(
     end_date: str = Query(..., description="YYYY-MM-DD"),
     current_user: dict = Depends(require_owner) # Blocked for employees (403)
 ):
-    return await get_financial_summary(start_date, end_date)
+    try:
+        return await get_financial_summary(start_date, end_date)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

@@ -34,8 +34,8 @@ async def test_supplier_purchase_payment_and_history(client: AsyncClient, owner_
     ledger = (await client.get("/api/cashbook/ledger", headers=h)).json()
     assert ledger["wallet_balances"]["jazzcash"] == -1000 and ledger["wallet_balances"]["cash"] == -2000
     # Supplier payments are not operating expenses in profit
-    from datetime import datetime, timezone
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    from datetime import datetime, timedelta, timezone
+    today = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")  # reports count Pakistan days
     rep = (await client.get(f"/api/reports/summary?start_date={today}&end_date={today}", headers=h)).json()
     assert rep["total_expenses"] == 0
     assert (await client.post(f"/api/suppliers/{sup['id']}/payments", json={"amount": 10}, headers=employee_headers)).status_code == 403

@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6.
+Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. The voice work of 6–7 Dec (backend only) is committed on the branch but not pushed, so Render does not serve it yet.
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -15,7 +15,7 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 ## How to run locally
 - `.claude/launch.json` (kept on this PC only, not in the repo) has three entries:
   - `backend`: Atlas, using `smart_khata_backend/.env`.
-  - `backend-memory`: in-memory store that resets on every restart.
+  - `backend-memory`: in-memory store that resets on every restart. Its `MONGO_URI` points at a closed port (`mongodb://127.0.0.1:1`), so it never writes to a local MongoDB; startup waits about 8 s before falling back.
   - `web`: serves `smart_khata_app/build/web` on port 5173.
 - After changing Flutter code, rebuild with `flutter build web --release` in `smart_khata_app`.
 - Atlas password: `smart_khata_backend/.env` is gitignored. Never commit it.
@@ -37,14 +37,14 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 193 backend tests (90% coverage of `app/services`) and 29 Flutter tests pass (5 Dec 2026). CI fails below 70% coverage of `app/services`.
-  - Acceptance suite: 97 of 97 checks pass (rerun 5 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
+  - 381 backend tests (91% coverage of `app/services`) pass (7 Dec 2026); 29 Flutter tests pass (5 Dec). CI fails below 70% coverage of `app/services`.
+  - Acceptance suite: 97 of 97 checks pass (rerun 6 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
 
 ## Release and hosting
 - **Server:** Render free plan, service `smartkhata-api-fyp` (https://smartkhata-api-fyp.onrender.com), Docker build from `smart_khata_backend/`. Auto-deploys on every push to `main` that changes that folder. Database: MongoDB Atlas; Render's `MONGO_URI` must match the working value in `smart_khata_backend/.env`.
-- **Kept awake for free:** `.github/workflows/keep-alive.yml` pings the server every 10 minutes (public repo = free Actions; about 744 h a month fits Render's 750 free hours). GitHub pauses scheduled jobs after 60 days without commits: re-enable it in the Actions tab. The app also sends a wake-up request on launch.
+- **Keep-awake ping:** `.github/workflows/keep-alive.yml` asks GitHub for a ping every 10 minutes and keeps trying for 5 minutes when the server refuses (public repo = free Actions). GitHub runs schedules only when it has room: in the first week it ran every 6 to 24 hours, so the server still sleeps between runs and a wake-up takes 20–45 s. A free uptime monitor (UptimeRobot, cron-job.org) pinging every 5–10 minutes would keep it awake; about 744 h a month fits Render's 750 free hours. GitHub pauses scheduled jobs after 60 days without commits: re-enable it in the Actions tab. The app also sends a wake-up request on launch.
 - **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
 - **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
 - **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
@@ -89,13 +89,24 @@ Last updated: 5 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - Checked in the web build against the in-memory backend: Customers, POS, Inventory, and Payroll (one salary paid by voice, the other from the screen).
 - Released as build 6 (named 1.0.0): phones get it through the in-app update (dashboard → Update).
 
+## Done on 6–7 Dec 2026
+- Voice system broken on purpose again, in three more rounds (three probe sets of 210 commands, plus single checks). Everything found is fixed with regression tests (`tests/test_voice_round2.py`, 188 tests); the list is in `TEST_REPORT.md`, item 12. Highlights:
+  - A payment or expense said for an earlier day ("Ali ne kal 500 diye", "5 tarikh ko") is saved on that day, and the confirm message shows the date. Sales, stock and supplier payments, which have no other date, say they go in today.
+  - Broken goods ("2 anday toot gaye") are no longer offered as a sale. Goods from a supplier point to the Delivery button, so stock is not added twice.
+  - Reports and the dashboard count Pakistan days (a sale at 1:30 am was counted on the day before).
+  - Two Confirm taps that reach the server together save the entry once and return 409, not 500.
+  - Two people in one command, a product word inside a customer's name, English word order ("Hamza Traders paid 5000"), "chai pani", "pauna kilo", someone's phone number, and a report for a date of the month.
+- Keep-alive ping: run #13 failed when Render refused three pings within 45 s. It now keeps trying for 5 minutes and logs why it failed (commit `b4d72e1`, pushed 7 Dec; run #14 passed).
+- The intent model was not retrained: 37 extra training sentences made held-out accuracy lower on all 5 paired seeds (5 points on average), so they were dropped and the rules handle those phrasings. The model stays at 89.4% ± 1.9%.
+
 ## Still to do
 1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
 2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
 5. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
-6. Optional: retrain the intent model with the phrasings it misses (`TEST_REPORT.md`, item 10).
+6. Push the 6–7 Dec voice work to `main` so Render serves it (backend only; no new APK is needed).
+7. Optional: set up a free uptime monitor so the server never sleeps (see Release and hosting).
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).
