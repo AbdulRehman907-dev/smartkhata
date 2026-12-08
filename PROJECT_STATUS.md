@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. Voice rounds 2–4 of 6–7 Dec (backend only, commit `a74d084`) are pushed and live on Render; no new APK was needed. Round 5 (7 Dec evening, also backend only) goes live when it is pushed to `main`. The 7–8 Dec Reports, inventory and Add Stock work and the 8 Dec voice work (customer details, accuracy) change both: their backend part goes live when pushed to `main`, and their app part needs a new APK (build 7).
+Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything up to 8 Dec is pushed, live on Render and released as APK build 7 (8 Dec): the 7–8 Dec Reports, inventory and Add Stock work and the 8 Dec voice work (customer details, accuracy). CI passes on `main`.
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -48,7 +48,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
 - **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
 - **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
-- **Current version:** 1.0.0 (build 6, released 5 Dec 2026). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
+- **Current version:** 1.0.0 (build 7, released 8 Dec 2026; build 6 was 5 Dec). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
 - `flutter install` uninstalls first and wipes the phone's local data; use `adb install -r <apk>` to update a plugged-in phone and keep its data.
 
 ## Done on 30 Nov 2026
@@ -105,7 +105,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
   - "noor paid 200 today" was offered as an expense and "bilal paid 200 today" as attendance; both are payments now. "paid ali 500" (money going out) is explained and not saved.
   - English questions ("did ali pay 500", "what is bilal's salary") are no longer offered as a payment or a salary payment.
 
-## Done on 7–8 Dec 2026 (not pushed or released yet)
+## Done on 7–8 Dec 2026 (released in build 7)
 - From four phone screenshots (details in `TEST_REPORT.md`, item 14):
   - Reports no longer shows Rs. 0 when one of its three requests fails: each tab loads on its own and says when it could not load. The report totals on the server no longer fail on records with empty fields. Which record broke the live summary is not confirmed (it needs the Render log from when Reports was opened).
   - One add button on Customers & Khata and on Inventory (the round one at the bottom). The POS search has no QR icon.
@@ -114,21 +114,20 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - Design and plan: `docs/superpowers/specs/2026-12-07-add-stock-average-price-design.md`, `docs/superpowers/plans/2026-12-07-add-stock-average-price.md`.
 - Acceptance TC-16 no longer fails for runs between 00:00 and 05:00 Pakistan time.
 
-## Done on 8 Dec 2026 (not pushed or released yet)
+## Done on 8 Dec 2026 (released in build 7)
 - **New customers by voice, with their details** (details in `TEST_REPORT.md`, item 16). "naya customer Usman Ghani" now asks, one at a time, for the phone, the address and any old udhaar; "nahi" skips one, and details said at once are not asked again. Only the new app (build 7) gets the questions; older apps get the confirm card straight away. A known customer's details can be changed by voice ("Ali ka naya number 0300…", "Ali ka pata Main Bazar likho"): the card shows old → new and saves only on Confirm. Design: `docs/superpowers/specs/2026-12-08-voice-customer-details-design.md`.
 - **Four review findings fixed** (item 15): prices of NaN or Infinity from other clients are refused (422); the Add Stock dialog frees its text boxes; its choices show their whole label on a 375 px phone; the Reports cash book list shows the Pakistan date.
 - **Voice accuracy above 95%** (item 17): the whole system went from 92.8% to 95.4% on 152 new commands written before any change. The normaliser now knows Punjabi, regional and English words and spoken numbers, and the app's model is trained on every sentence pattern. Re-run with `py -3.13 ml/intent_dataset/system_eval.py`.
 
 ## Still to do
-1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary, "tell me alis remaining balance"), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
+1. **Re-test on the phones** after updating to build 7 (dashboard → Update): Add Stock prices and wallet, Reports, "naya customer …" with its questions, and from build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary, "tell me alis remaining balance"), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
 2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
 5. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
 6. Optional: set up a free uptime monitor so the server never sleeps (see Release and hosting).
-7. **Release build 7** for the 7–8 Dec app changes (Reports, Add Stock, customer questions by voice), after they are committed and pushed.
-8. **Check the Render log** from when Reports showed Rs. 0 (a Traceback near `/api/reports/summary` or `/api/forecast`), to confirm which record broke it.
-9. Optional: collect real commands from shopkeepers in `ml/intent_dataset/field_phrases.jsonl`; the accuracy sets were written by the developer.
+7. **Check the Render log** from when Reports showed Rs. 0 (a Traceback near `/api/reports/summary` or `/api/forecast`), to confirm which record broke it.
+8. Optional: collect real commands from shopkeepers in `ml/intent_dataset/field_phrases.jsonl`; the accuracy sets were written by the developer.
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).

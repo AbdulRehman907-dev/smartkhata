@@ -24,8 +24,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "نیا ورژن! وائس کمانڈ میں بہتری، پے رول سے ہر تنخواہ الگ ادا (آواز سے بھی)، POS میں اسٹاک سے زیادہ فروخت نہیں، کھاتے میں ایڈوانس واضح، اور انوینٹری کی درست گنتی۔"
-    release_notes_en: str = "Voice fixes, each salary paid from Payroll (also by voice), POS stops at the stock, advances shown clearly on the khata, and correct Inventory counts."
+    release_notes_ur: str = "نیا ورژن! آواز سے نیا گاہک اس کے نمبر، پتے اور پرانے ادھار کے ساتھ، مال شامل کرتے وقت خرید و فروخت کی قیمت اور ادائیگی کا والٹ، رپورٹس کی درستگی، اور آواز کی بہتر سمجھ۔"
+    release_notes_en: str = "New customers by voice with their phone, address and old udhaar; Add Stock takes the buying and selling price and the wallet that paid; Reports fixes; and better voice understanding."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="نیا ورژن! وائس کمانڈ میں بہتری، پے رول سے ہر تنخواہ الگ ادا (آواز سے بھی)، POS میں اسٹاک سے زیادہ فروخت نہیں، کھاتے میں ایڈوانس واضح، اور انوینٹری کی درست گنتی۔",
-        release_notes_en="Voice fixes, each salary paid from Payroll (also by voice), POS stops at the stock, advances shown clearly on the khata, and correct Inventory counts.",
+        release_notes_ur="نیا ورژن! آواز سے نیا گاہک اس کے نمبر، پتے اور پرانے ادھار کے ساتھ، مال شامل کرتے وقت خرید و فروخت کی قیمت اور ادائیگی کا والٹ، رپورٹس کی درستگی، اور آواز کی بہتر سمجھ۔",
+        release_notes_en="New customers by voice with their phone, address and old udhaar; Add Stock takes the buying and selling price and the wallet that paid; Reports fixes; and better voice understanding.",
         file_size_mb=size_mb,
         is_critical=False
     )
