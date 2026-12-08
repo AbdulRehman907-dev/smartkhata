@@ -2,6 +2,7 @@ import uuid
 from typing import List, Optional, Dict, Any
 from app.database import get_database, run_transaction
 from app.models.schemas import ProductCreate, ProductUpdate, SupplierCreate, utc_now_iso
+from app.services.cashbook_service import WALLETS
 
 async def create_product(data: ProductCreate) -> Dict[str, Any]:
     db = get_database()
@@ -78,11 +79,33 @@ async def update_product(product_id: str, updates: ProductUpdate) -> Optional[Di
         return None
     return await get_product_by_id(product_id)
 
-async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str) -> Dict[str, Any]:
+def _average_cost(old_stock: float, old_cost: float, added_qty: float, new_cost: float) -> float:
+    """Buying price after adding stock: the average of the stock on hand and the new stock, weighted by quantity
+    (the owner's rule, 7 Dec 2026). Stock below zero counts as none; with no stock or no known cost the new cost stands."""
+    old_stock = max(0.0, old_stock)
+    if old_stock <= 0 or old_cost <= 0:
+        return round(new_cost, 2)
+    return round((old_stock * old_cost + added_qty * new_cost) / (old_stock + added_qty), 2)
+
+
+async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str,
+                           buying_price: Optional[float] = None, selling_price: Optional[float] = None,
+                           paid_from: Optional[str] = None) -> Dict[str, Any]:
     db = get_database()
     prod = await get_product_by_id(product_id)
     if not prod:
         raise ValueError(f"Product with ID '{product_id}' not found.")
+
+    wallet = (paid_from or "").strip().lower()
+    if wallet in ("", "not_paid"):
+        wallet = ""
+    elif wallet not in WALLETS:
+        raise ValueError(f"Unknown wallet '{paid_from}'. Use one of: {', '.join(WALLETS)}, or not_paid.")
+    if quantity_change <= 0 and (buying_price is not None or selling_price is not None or wallet):
+        raise ValueError("A buying price, a selling price or a wallet is only given when adding stock.")
+    for label, price in (("Buying", buying_price), ("Selling", selling_price)):
+        if price is not None and price < 0:
+            raise ValueError(f"{label} price cannot be negative.")
 
     new_stock = prod.get("current_stock", 0.0) + quantity_change
     if new_stock < 0:
@@ -95,9 +118,31 @@ async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str)
     query = {"_id": prod["id"]}  # the real _id, even when called with a legacy "id" such as "prod-004"
     if quantity_change < 0:
         query["current_stock"] = {"$gte": -quantity_change}
-    res = await db["products"].update_one(query, {"$inc": {"current_stock": quantity_change}, "$set": {"updated_at": now}})
+    changes: Dict[str, Any] = {"updated_at": now}
+    if buying_price is not None:
+        changes["buying_price"] = _average_cost(prod.get("current_stock", 0.0), prod.get("buying_price", 0.0),
+                                                quantity_change, buying_price)
+    if selling_price is not None:
+        changes["selling_price"] = round(selling_price, 2)
+    res = await db["products"].update_one(query, {"$inc": {"current_stock": quantity_change}, "$set": changes})
     if getattr(res, "matched_count", 1) == 0:
         raise ValueError(f"Insufficient stock for product '{prod.get('name', product_id)}'.")
+    if wallet:
+        # The money paid is a stock purchase in the Cash Book. The category is left out of profit, because the
+        # cost counts when the goods are sold. No balance check, the same as a supplier delivery.
+        unit_cost = buying_price if buying_price is not None else prod.get("buying_price", 0.0)
+        amount = round(quantity_change * unit_cost, 2)
+        if amount > 0:
+            await db["expenses"].insert_one({
+                "_id": str(uuid.uuid4()),
+                "category": "purchases",
+                "amount": amount,
+                "payment_method": wallet,
+                "source_type": "stock_purchase",
+                "source_id": prod["id"],
+                "note": f"Stock bought: {quantity_change:g} {prod.get('unit', '')} {prod.get('name', '')}",
+                "date": now,
+            })
     # Log stock adjustment record
     await db["stock_adjustments"].insert_one({
         "_id": str(uuid.uuid4()),
@@ -109,7 +154,7 @@ async def _adjust_stock_tx(product_id: str, quantity_change: float, reason: str)
     })
 
     prod["current_stock"] = new_stock
-    prod["updated_at"] = now
+    prod.update(changes)
     return prod
 
 # Supplier Service Functions
@@ -167,7 +212,8 @@ async def _create_purchase_order_tx(po_data) -> Dict[str, Any]:
         line_cost = item.quantity * item.unit_cost
         total_cost += line_cost
 
-        # Increase stock and record the latest buying price (SDD 6.2)
+        # Increase stock and record the latest buying price (SDD 6.2). Only Add Stock averages the price: the owner
+        # kept the newest price for deliveries (8 Dec 2026).
         await adjust_stock(item.product_id, item.quantity, reason=f"Purchase order from {supplier['name']}")
         await db["products"].update_one({"_id": prod["id"]}, {"$set": {"buying_price": item.unit_cost}})
         processed_items.append({

@@ -7,6 +7,8 @@ customer, goods from a supplier added without their bill, two people taken as on
 for another period answered with today's figures, a payment said for an earlier day saved as
 today's, broken goods offered as a sale, a sale after midnight counted on the day before, two
 Confirm taps that both went through, or a plain command the classifier was not sure about.
+The fifth round (7 Dec, from the phone) is English: a name said with an 's' ('alis balance'),
+every customer's balance offered as a new customer, and 'noor paid 200 today' offered as an expense.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -886,6 +888,15 @@ async def test_broken_goods_are_not_a_sale(client: AsyncClient, owner_headers, s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["2 kilo cheeni wapas aayi", "ek sabun wapas aaya"])
+async def test_goods_coming_back_are_a_return_not_new_stock(client: AsyncClient, owner_headers, shop, text):
+    """With a retrained model (Dec 2026) '2 kilo cheeni wapas aayi' was offered as +2 kg of stock: returns
+    are recorded from the order screen, never added by voice."""
+    res = await _say(client, owner_headers, text)
+    assert not res.get("action_token") and "Return" in res["reply"], (res["intent"], res["reply"])
+
+
+@pytest.mark.asyncio
 async def test_a_sale_that_mentions_broken_goods_is_still_a_sale(client: AsyncClient, owner_headers, shop):
     res = await _say(client, owner_headers, "2 ande do, purane toot gaye the")
     assert res["intent"] == "create_order" and res.get("action_token"), res["reply"]
@@ -900,11 +911,13 @@ async def test_a_payment_of_the_whole_credit_with_its_amount(client: AsyncClient
 
 
 @pytest.mark.asyncio
-async def test_a_new_number_said_for_a_customer_is_not_dialled_as_the_old_one(client: AsyncClient, owner_headers, shop):
-    """'Ali ka number 03009998887 hai' offered to call Ali's saved 03001231500; voice does not change numbers."""
+async def test_a_new_number_said_for_a_customer_is_offered_as_a_change_not_dialled(client: AsyncClient, owner_headers,
+                                                                                   shop):
+    """'Ali ka number 03009998887 hai' offered to call Ali's saved 03001231500. Since 8 Dec 2026 voice offers to
+    change the number, after a yes."""
     res = await _say(client, owner_headers, "Ali ka number 03009998887 hai")
-    assert not res.get("phone_url") and not res.get("action_token"), res
-    assert "03001231500" in res["reply"] and "Khata" in res["reply"], res["reply"]
+    assert res["intent"] == "update_customer" and res.get("action_token") and not res.get("phone_url"), res
+    assert "03001231500" in res["confirm_message"] and "03009998887" in res["confirm_message"], res["confirm_message"]
     same = await _say(client, owner_headers, "03001231500 ko call karo")
     assert same["intent"] == "call_customer" and same.get("phone_url"), same["reply"]
 
@@ -933,3 +946,154 @@ async def test_three_quarters_said_as_a_word(client: AsyncClient, owner_headers,
     res = await _say(client, owner_headers, text)
     assert res["intent"] == "create_order" and res.get("action_token"), res["reply"]
     assert res["entities"]["items"][0].startswith(f"{qty:g} kg"), res["entities"]
+
+
+# Round 5 (7 Dec 2026, found on the phone): English phrasings. "tell me alis remaining balance" was answered with
+# every customer's total, "Ali Razas balance" with Ali's, and a question about all customers was offered as a new one.
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,who,balance", [
+    ("tell me alis remaining balance", "Ali", 1200), ("alis balance", "Ali", 1200),
+    ("what is noors balance", "Noor Bibi", 400), ("Ali Razas balance", "Ali Raza", 800),
+    ("show alis khata", "Ali", 1200), ("what does ali owe", "Ali", 1200),
+])
+async def test_a_name_said_with_an_english_s_gives_that_customers_balance(client: AsyncClient, owner_headers, shop,
+                                                                          text, who, balance):
+    """'alis' (Ali's, typed without the apostrophe) did not match Ali: the reply was every customer's total,
+    or 'say that again'. 'Ali Razas balance' gave Ali's balance, and 'what does ali owe' was a price check."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "check_balance", res
+    assert res["entities"].get("person") == who and res["entities"].get("balance") == balance, res
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_ends_in_s_stays_that_name(client: AsyncClient, owner_headers, shop):
+    """Guard for the rule above: with customers Hari and Haris, 'haris balance' is Haris, never Hari."""
+    for name, phone, balance in (("Hari", "03401110001", 300), ("Haris", "03401110002", 700)):
+        r = await client.post("/api/customers", json={"name": name, "phone": phone, "opening_balance": balance},
+                              headers=owner_headers)
+        assert r.status_code in (200, 201), r.text
+    for text in ("haris balance", "haris ka balance"):
+        res = await _say(client, owner_headers, text)
+        assert res["entities"].get("person") == "Haris", res
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["what is alis number", "give me alis phone number"])
+async def test_a_number_asked_with_an_english_s(client: AsyncClient, owner_headers, shop, text):
+    """'what is alis number' got 'say that again'."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "call_customer" and res["entities"].get("person") == "Ali", res
+
+
+@pytest.mark.asyncio
+async def test_a_payment_said_with_an_english_s_finds_the_customer(client: AsyncClient, owner_headers, shop):
+    """'alis payment of 500 received' answered 'No customer called Customer'."""
+    res = await _say(client, owner_headers, "alis payment of 500 received")
+    assert res["intent"] == "record_payment", res
+    assert res["entities"].get("person") == "Ali" and res["entities"]["amount"] == 500, res
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,who,amount", [("noor paid 200 today", "Noor Bibi", 200),
+                                             ("ali raza paid 300 today", "Ali Raza", 300)])
+async def test_a_customer_who_paid_is_never_an_expense(client: AsyncClient, owner_headers, shop, text, who, amount):
+    """'noor paid 200 today' was offered as a shop expense of Rs. 200."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "record_payment", res
+    assert res["entities"].get("person") == who and res["entities"]["amount"] == amount, res
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["total balance of all customers", "how much do all customers owe",
+                                  "sab customers ka total balance", "what is the total udhaar",
+                                  "market mein kitna udhaar hai", "total balance batao"])
+async def test_all_customers_balance_is_the_total_never_a_new_customer(client: AsyncClient, owner_headers, shop, text):
+    """'total balance of all customers' was offered as a new customer called 'total balance of all customers';
+    'what is the total udhaar' got 'say that again'. The total now also says in English that it is everyone's."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "check_balance" and not res.get("action_token"), res
+    assert res["entities"].get("total_pending") == 1200 + 800 + 400 + 2500, res
+    assert "All customers" in res["reply"], res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["what is sajid's balance", "what is sajid’s balance", "balance of sajid"])
+async def test_an_unknown_name_in_an_english_question_is_not_answered_with_the_total(client: AsyncClient,
+                                                                                     owner_headers, shop, text):
+    """'what is sajid's balance' (no such customer) was answered with every customer's total."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "check_balance", res
+    assert res["entities"].get("customer_found") is False and "total_pending" not in res["entities"], res
+    assert "sajid" in res["reply"].lower(), res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["paid ali 500", "paid 500 to ali", "gave 500 to ali raza"])
+async def test_money_paid_to_a_customer_in_english_is_not_money_received(client: AsyncClient, owner_headers, shop, text):
+    """'paid ali 500' (the shop paid Ali) was proposed as Ali paying the shop Rs. 500."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "record_payment" and not res.get("action_token"), res
+    assert "not money received" in res["reply"], res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_money_paid_by_a_customer_in_english_is_still_money_received(client: AsyncClient, owner_headers, shop):
+    """Guard for the rule above: '500 paid by ali' is Ali paying the shop."""
+    res = await _say(client, owner_headers, "500 paid by ali")
+    assert res["intent"] == "record_payment" and res.get("action_token"), res
+    assert res["entities"]["person"] == "Ali" and res["entities"]["amount"] == 500, res
+
+
+@pytest.mark.asyncio
+async def test_an_amount_paid_is_never_attendance(client: AsyncClient, owner_headers, shop):
+    """'bilal paid 200 today' marked the employee Bilal Cashier present."""
+    res = await _say(client, owner_headers, "bilal paid 200 today")
+    assert res["intent"] != "mark_attendance", res
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["how much do i owe", "mujhe kitna dena hai", "sab suppliers ka balance",
+                                  "humne suppliers ko kitna dena hai"])
+async def test_what_the_shop_owes_its_suppliers(client: AsyncClient, owner_headers, shop, text):
+    """'how much do i owe' was answered with what the customers owe the shop; 'mujhe kitna dena hai' and
+    'sab suppliers ka balance' got 'say that again'."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "check_balance" and not res.get("action_token"), res
+    assert res["entities"].get("total_owed_to_suppliers") == 20000 + 5000, res
+    assert "Hamza Traders" in res["reply"] and "suppliers" in res["reply"], res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["who owes me money", "sab ka balance batao", "kis ka udhaar sab se zyada hai"])
+async def test_everyones_balance_names_who_owes_the_most(client: AsyncClient, owner_headers, shop, text):
+    """'who owes me money' got the help list; the total now names the customers who owe the most."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "check_balance", res
+    assert res["entities"].get("total_pending") == 4900, res
+    assert "Haji Rafiq" in res["reply"] and "Most:" in res["reply"], res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["how much salary is remaining for bilal", "what is bilal's salary",
+                                  "has bilal's salary been paid"])
+async def test_a_salary_question_in_english_pays_nothing(client: AsyncClient, owner_headers, shop, text):
+    """'how much salary is remaining for bilal' was proposed as paying Bilal's Rs. 25000 salary."""
+    await _finalized_payroll(client, owner_headers, shop)
+    res = await _say(client, owner_headers, text)
+    assert not res.get("action_token") and "25000" in res["reply"], res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["did ali pay 500", "how many eggs are in stock", "what if noor pays 300"])
+async def test_an_english_question_records_nothing(client: AsyncClient, owner_headers, shop, text):
+    """A question asked in English was not seen as one, so it could be proposed as a payment or a stock change."""
+    res = await _say(client, owner_headers, text)
+    assert not res.get("action_token"), res
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["do kilo cheeni do", "do sabun do"])
+async def test_roman_urdu_do_at_the_start_is_still_a_sale(client: AsyncClient, owner_headers, shop, text):
+    """Guard for the rule above: 'do' (two / give) is Roman Urdu, not the English question word."""
+    res = await _say(client, owner_headers, text)
+    assert res["intent"] == "create_order" and res.get("action_token"), res

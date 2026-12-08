@@ -1,13 +1,19 @@
 from typing import List, Optional, Any, Union, Dict
 import json
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import datetime, timezone
 
 def utc_now_iso():
     return datetime.now(timezone.utc).isoformat()
 
+class ApiModel(BaseModel):
+    """Every model here takes only finite numbers. A program other than the app could send NaN or Infinity, which
+    would be saved as a price or a stock that no list or report can show again (8 Dec 2026)."""
+    model_config = ConfigDict(allow_inf_nan=False)
+
+
 # User & Auth
-class UserRegister(BaseModel):
+class UserRegister(ApiModel):
     username: str
     password: str
     name: str
@@ -20,15 +26,15 @@ class UserRegister(BaseModel):
     phone: Optional[str] = None
     city: Optional[str] = "Sahiwal"
 
-class UserLogin(BaseModel):
+class UserLogin(ApiModel):
     username: str
     password: str
 
-class PasswordChange(BaseModel):
+class PasswordChange(ApiModel):
     current_password: str
     new_password: str
 
-class TokenResponse(BaseModel):
+class TokenResponse(ApiModel):
     access_token: str
     token_type: str = "bearer"
     role: str
@@ -40,18 +46,18 @@ class TokenResponse(BaseModel):
     # Only on sign-up: shown once so the owner can reset a forgotten password.
     recovery_code: Optional[str] = None
 
-class PasswordReset(BaseModel):
+class PasswordReset(ApiModel):
     username: str
     recovery_code: str
     new_password: str
 
-class PartnerCreate(BaseModel):
+class PartnerCreate(ApiModel):
     name: str
     username: str
     password: str
 
 # Product & Stock
-class ProductCreate(BaseModel):
+class ProductCreate(ApiModel):
     name: str
     urdu_name: Optional[str] = None
     category: str
@@ -62,7 +68,7 @@ class ProductCreate(BaseModel):
     low_stock_threshold: float = 5.0
     supplier_id: Optional[str] = None
 
-class ProductUpdate(BaseModel):
+class ProductUpdate(ApiModel):
     name: Optional[str] = None
     urdu_name: Optional[str] = None
     category: Optional[str] = None
@@ -73,12 +79,16 @@ class ProductUpdate(BaseModel):
     low_stock_threshold: Optional[float] = None
     supplier_id: Optional[str] = None
 
-class StockAdjustment(BaseModel):
+class StockAdjustment(ApiModel):
     product_id: str
     quantity_change: float # + for add, - for spoilage/reduction
     reason: str = "manual_correction"
+    # Only when adding stock (all optional, so older app versions keep working):
+    buying_price: Optional[float] = None   # paid per unit for the added stock; averaged into the buying price
+    selling_price: Optional[float] = None  # one new selling price for all the stock
+    paid_from: Optional[str] = None        # wallet that paid; empty or "not_paid" = not paid yet
 
-class ProductResponse(BaseModel):
+class ProductResponse(ApiModel):
     id: str
     name: str
     urdu_name: Optional[str] = ""
@@ -93,7 +103,7 @@ class ProductResponse(BaseModel):
     updated_at: Optional[str] = ""
 
 # Supplier & Purchase Orders
-class SupplierCreate(BaseModel):
+class SupplierCreate(ApiModel):
     name: str
     phone: str
     address: Optional[str] = ""
@@ -106,18 +116,18 @@ class SupplierResponse(SupplierCreate):
     balance_owed: float = 0.0
     updated_at: Optional[str] = ""
 
-class SupplierPaymentCreate(BaseModel):
+class SupplierPaymentCreate(ApiModel):
     amount: float
     wallet: str = "cash"
     note: Optional[str] = None
     client_id: Optional[str] = None
 
-class POLineItem(BaseModel):
+class POLineItem(ApiModel):
     product_id: str
     quantity: float
     unit_cost: float
 
-class PurchaseOrderCreate(BaseModel):
+class PurchaseOrderCreate(ApiModel):
     supplier_id: str
     line_items: List[POLineItem]
     amount_paid_now: float = 0.0
@@ -125,7 +135,7 @@ class PurchaseOrderCreate(BaseModel):
     wallet: Optional[str] = "cash" # wallet the amount paid now came from
 
 # Customer & Khata
-class CustomerCreate(BaseModel):
+class CustomerCreate(ApiModel):
     name: str
     phone: Optional[str] = ""
     address: Optional[str] = ""
@@ -133,14 +143,14 @@ class CustomerCreate(BaseModel):
     opening_balance: Optional[float] = 0.0
     credit_limit: Optional[float] = 0.0 # 0 = no limit
 
-class CustomerUpdate(BaseModel):
+class CustomerUpdate(ApiModel):
     name: Optional[str] = None
     phone: Optional[str] = None
     address: Optional[str] = None
     type: Optional[str] = None
     credit_limit: Optional[float] = None
 
-class CustomerResponse(BaseModel):
+class CustomerResponse(ApiModel):
     id: str
     name: str
     phone: Optional[str] = ""
@@ -150,7 +160,7 @@ class CustomerResponse(BaseModel):
     credit_limit: Optional[float] = 0.0
     updated_at: Optional[str] = ""
 
-class CustomerPayment(BaseModel):
+class CustomerPayment(ApiModel):
     customer_id: str
     amount: float
     payment_method: str = "cash" # cash, jazzcash, easypaisa, nayapay, bank
@@ -159,11 +169,11 @@ class CustomerPayment(BaseModel):
     client_id: Optional[str] = None
 
 # Orders & Sales
-class OrderLineItem(BaseModel):
+class OrderLineItem(ApiModel):
     product_id: str
     quantity: float
 
-class OrderCreate(BaseModel):
+class OrderCreate(ApiModel):
     line_items: List[OrderLineItem]
     discount: float = 0.0
     payment_method: str # cash, jazzcash, easypaisa, nayapay, bank, credit, partial
@@ -172,7 +182,7 @@ class OrderCreate(BaseModel):
     client_id: Optional[str] = None
     wallet: Optional[str] = None # wallet that received the amount paid now (credit/partial sales)
 
-class OrderResponse(BaseModel):
+class OrderResponse(ApiModel):
     id: str
     line_items: List[dict]
     subtotal: float
@@ -189,11 +199,11 @@ class OrderResponse(BaseModel):
     wallet: Optional[str] = None
     total_returned: Optional[float] = 0.0
 
-class ReturnLine(BaseModel):
+class ReturnLine(ApiModel):
     product_id: str
     quantity: float
 
-class ReturnCreate(BaseModel):
+class ReturnCreate(ApiModel):
     order_id: str
     lines: List[ReturnLine]
     refund_wallet: str = "cash"
@@ -201,7 +211,7 @@ class ReturnCreate(BaseModel):
     note: Optional[str] = None
 
 # Employees, Attendance, Payroll
-class EmployeeCreate(BaseModel):
+class EmployeeCreate(ApiModel):
     name: str
     role_title: str
     salary_type: str # monthly, daily
@@ -213,7 +223,7 @@ class EmployeeCreate(BaseModel):
     username: Optional[str] = None
     password: Optional[str] = None
 
-class EmployeeResponse(BaseModel):
+class EmployeeResponse(ApiModel):
     id: str
     name: str
     role_title: str
@@ -230,7 +240,7 @@ class EmployeeResponse(BaseModel):
     username: Optional[str] = None
     updated_at: str
 
-class EmployeeUpdate(BaseModel):
+class EmployeeUpdate(ApiModel):
     name: Optional[str] = None
     role_title: Optional[str] = None
     salary_type: Optional[str] = None
@@ -239,18 +249,18 @@ class EmployeeUpdate(BaseModel):
     casual_leave_quota: Optional[int] = None
     sick_leave_quota: Optional[int] = None
 
-class EmployeeLogin(BaseModel):
+class EmployeeLogin(ApiModel):
     username: Optional[str] = None  # required only when the employee has no login yet
     password: str
 
-class LeaveRequestCreate(BaseModel):
+class LeaveRequestCreate(ApiModel):
     employee_id: str
     leave_type: str # casual, sick
     start_date: str # YYYY-MM-DD
     end_date: str # YYYY-MM-DD
     reason: str
 
-class LeaveRequestResponse(BaseModel):
+class LeaveRequestResponse(ApiModel):
     id: str
     employee_id: str
     employee_name: str
@@ -264,13 +274,13 @@ class LeaveRequestResponse(BaseModel):
     reason: str
     created_at: str
 
-class AttendanceMark(BaseModel):
+class AttendanceMark(ApiModel):
     employee_id: str
     date: str # YYYY-MM-DD
     status: str # present, absent, half_day, leave, off
     leave_type: Optional[str] = None # casual or sick (for status leave)
 
-class AttendanceResponse(BaseModel):
+class AttendanceResponse(ApiModel):
     id: str
     employee_id: str
     date: str
@@ -279,10 +289,10 @@ class AttendanceResponse(BaseModel):
     is_paid: Optional[bool] = None
     updated_at: Optional[str] = ""
 
-class PayrollRunRequest(BaseModel):
+class PayrollRunRequest(ApiModel):
     month: str # YYYY-MM
 
-class EmployeePayrollLine(BaseModel):
+class EmployeePayrollLine(ApiModel):
     employee_id: str
     employee_name: str
     salary_type: str
@@ -303,7 +313,7 @@ class EmployeePayrollLine(BaseModel):
     paid_at: Optional[str] = None
     paid_wallet: Optional[str] = None
 
-class PayrollRunResponse(BaseModel):
+class PayrollRunResponse(ApiModel):
     id: str
     month: str
     lines: List[EmployeePayrollLine]
@@ -315,11 +325,11 @@ class PayrollRunResponse(BaseModel):
     finalized_at: Optional[str] = None
     created_at: str
 
-class PayrollPayRequest(BaseModel):
+class PayrollPayRequest(ApiModel):
     wallet: str = "cash"
 
 # CashBook & Expenses
-class ExpenseCreate(BaseModel):
+class ExpenseCreate(ApiModel):
     category: str # rent, utilities, salary, supplier_payment, misc
     amount: float
     payment_method: str = "cash" # cash, jazzcash, easypaisa, nayapay, bank
@@ -331,14 +341,14 @@ class ExpenseCreate(BaseModel):
 class ExpenseResponse(ExpenseCreate):
     id: str
 
-class WalletTransferCreate(BaseModel):
+class WalletTransferCreate(ApiModel):
     from_wallet: str
     to_wallet: str
     amount: float
     note: Optional[str] = None
     override: bool = False
 
-class CashBookEntry(BaseModel):
+class CashBookEntry(ApiModel):
     type: str # inflow, outflow
     category: str
     description: str
@@ -347,7 +357,7 @@ class CashBookEntry(BaseModel):
     date: str
     running_balance: float
 
-class CashBookLedgerResponse(BaseModel):
+class CashBookLedgerResponse(ApiModel):
     entries: List[CashBookEntry]
     total_inflow: float
     total_outflow: float
@@ -355,7 +365,7 @@ class CashBookLedgerResponse(BaseModel):
     wallet_balances: Dict[str, float] # cash, jazzcash, easypaisa, nayapay, bank balances
 
 # Financial Summary & Dashboard
-class DashboardResponse(BaseModel):
+class DashboardResponse(ApiModel):
     today_revenue: float
     today_profit: float
     cash_collected: float
@@ -367,7 +377,7 @@ class DashboardResponse(BaseModel):
     employees_present_today: int
     wallet_balances: Dict[str, float]
 
-class FinancialReportResponse(BaseModel):
+class FinancialReportResponse(ApiModel):
     start_date: str
     end_date: str
     total_revenue: float
@@ -379,7 +389,7 @@ class FinancialReportResponse(BaseModel):
     wallet_balances: Dict[str, float]
 
 # Restock Forecast
-class ForecastItem(BaseModel):
+class ForecastItem(ApiModel):
     product_id: str
     product_name: str
     current_stock: float
@@ -391,12 +401,12 @@ class ForecastItem(BaseModel):
     suggested_reorder_qty: float
     method_used: str
 
-class ForecastResponse(BaseModel):
+class ForecastResponse(ApiModel):
     forecasts: List[ForecastItem]
     generated_at: str
 
 # AI Voice Intent
-class VoiceIntentRequest(BaseModel):
+class VoiceIntentRequest(ApiModel):
     text: str = Field(..., max_length=1000)  # a spoken command is a sentence or two
     context: Optional[dict] = None
 
@@ -407,7 +417,7 @@ class VoiceIntentRequest(BaseModel):
             raise ValueError("context is too large")
         return v
 
-class VoiceIntentResponse(BaseModel):
+class VoiceIntentResponse(ApiModel):
     intent: str
     entities: dict
     reply: str
@@ -422,35 +432,35 @@ class VoiceIntentResponse(BaseModel):
     confidence: Optional[float] = None # classifier confidence; below 0.60 the user is asked to repeat
     ok: Optional[bool] = None  # True: answered, ready to confirm, or saved; False: refused, unclear, not found or a question
 
-class VoiceConfirmRequest(BaseModel):
+class VoiceConfirmRequest(ApiModel):
     action_token: str
 
 # Offline Sync & Backup
-class SyncPullResponse(BaseModel):
+class SyncPullResponse(ApiModel):
     products: List[dict]
     suppliers: List[dict]
     customers: List[dict]
     employees: List[dict]
     server_timestamp: str
 
-class SyncPushPayload(BaseModel):
+class SyncPushPayload(ApiModel):
     orders: List[OrderCreate] = []
     attendance: List[AttendanceMark] = []
     khata_payments: List[CustomerPayment] = []
     returns: List[ReturnCreate] = []
     expenses: List[ExpenseCreate] = []
 
-class SyncPushItemResult(BaseModel):
+class SyncPushItemResult(ApiModel):
     client_id: Optional[str] = None
     entity_type: str
     status: str
     message: str
     data: Optional[dict] = None
 
-class SyncPushResponse(BaseModel):
+class SyncPushResponse(ApiModel):
     results: List[SyncPushItemResult]
 
-class BackupExportData(BaseModel):
+class BackupExportData(ApiModel):
     version: str = "1.1"
     exported_at: str
     shop_id: Optional[str] = None

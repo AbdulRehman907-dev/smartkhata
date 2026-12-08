@@ -54,7 +54,9 @@ async def adjust_product_stock(
     current_user: dict = Depends(require_owner)
 ):
     try:
-        return await adjust_stock(data.product_id, data.quantity_change, data.reason)
+        return await adjust_stock(data.product_id, data.quantity_change, data.reason,
+                                  buying_price=data.buying_price, selling_price=data.selling_price,
+                                  paid_from=data.paid_from)
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:

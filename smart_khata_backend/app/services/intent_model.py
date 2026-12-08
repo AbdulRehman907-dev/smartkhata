@@ -46,6 +46,43 @@ _GLOSS = {
     "ملازم": "mulazim", "دن": "din", "ہوئی": "hui", "ہوا": "hua", "لیا": "liya", "دینے": "dene",
     "موسم": "mausam", "گانا": "gaana", "کون": "kaun", "کھولو": "kholo", "بنا": "bana",
 }
+# Punjabi, regional and English words for the same ideas, glossed to the word the
+# training sentences use most (Dec 2026). Spoken numbers gloss to 0, like digits.
+# "do" (two / give) is left out on purpose: it is also the commonest verb.
+_GLOSS.update({
+    # Roman Punjabi
+    "kinna": "kitna", "kinni": "kitna", "kinne": "kitna", "vikri": "sale", "vich": "mein",
+    "ditte": "diye", "dite": "diye", "dita": "diya", "ditta": "diya", "deyo": "do", "ajj": "aaj",
+    "hor": "aur", "pao": "daalo", "mukk": "khatam", "mukan": "khatam", "mukkan": "khatam",
+    "vekhao": "dikhao", "tankhah": "tankhwah", "nawa": "naya", "nawi": "nayi", "kehdi": "kaunsi",
+    "sunehra": "message", "pye": "para", "pare": "para", "pari": "para", "pya": "para",
+    "vadha": "barha", "vech": "becho", "vecho": "becho", "kiddan": "kaise",
+    # Roman Urdu spellings and synonyms
+    "bhaao": "rate", "bhao": "rate", "bhav": "rate", "daam": "qeemat", "price": "qeemat",
+    "kamaya": "munafa", "kamai": "munafa", "kamaai": "munafa", "kamayi": "munafa",
+    "khareedari": "mangwana", "mangwani": "mangwana", "mangwane": "mangwana",
+    "lautane": "wapas", "lotane": "wapas", "mor": "wapas", "baqaya": "baqi", "zimme": "baqi",
+    "yaad": "reminder", "dilao": "reminder", "karwao": "karao", "salary": "tankhwah",
+    # English
+    "wages": "tankhwah", "ring": "call", "dial": "call", "remind": "reminder", "dues": "baqi",
+    "owe": "baqi", "owes": "baqi", "outstanding": "baqi", "earned": "munafa", "earning": "munafa",
+    "income": "munafa", "profit": "munafa", "restock": "mangwana", "reorder": "mangwana",
+    "cost": "qeemat", "costs": "qeemat", "rate": "rate", "receipt": "raseed", "invoice": "bill",
+    "rent": "kiraya", "electricity": "bijli", "spent": "kharch", "arrived": "aaya",
+    "received": "wasool", "deposited": "jama", "low": "kam", "change": "wapas",
+    # Urdu script
+    "پڑا": "para", "پڑے": "para", "کمائی": "munafa", "منگوانی": "mangwana", "منگوانے": "mangwana",
+    "پیغام": "message", "لوٹانے": "wapas", "چیز": "cheez", "چیزیں": "cheez", "سامان": "saman",
+    "پیسوں": "paise", "بھاؤ": "rate", "رقم": "raqam", "کرایہ": "kiraya", "گیس": "gas",
+    "حاضر": "present", "تنخواہ": "tankhwah", "کراؤ": "karao", "خریدے": "kharide",
+    # spoken numbers
+    **{w: "0" for w in (
+        "ek aik teen chaar char paanch panch chay chhe saat aath nau das bees tees chalees pachaas "
+        "sau so hazaar hazar lakh dhai dhaai dedh dirh sawa adha aadha "
+        "one two three four five six seven eight nine ten twenty fifty hundred thousand "
+        "ایک تین چار پانچ چھ سات آٹھ نو دس بیس تیس پچاس سو ہزار لاکھ ڈھائی ڈیڑھ سوا"
+    ).split()},
+})
 _URDU_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _CHAR_FIX = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ۀ": "ہ", "ة": "ہ"})
 _PUNCT = re.compile(r"[\?\!\.,؟،۔:;\"'()]+")

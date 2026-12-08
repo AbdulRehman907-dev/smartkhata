@@ -69,8 +69,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
   /// Pending result waiting for user confirmation (for payment/sale intents)
   Map<String, dynamic>? _pendingConfirmation;
-  // When the server asks for a missing detail (ASK_AMOUNT / ASK_NAME), the next
-  // answer is added to the original command, e.g. 'Ali ne paise diye' + 'teen sau'.
+  // When the server asks for a missing detail (ASK_AMOUNT / ASK_NAME, or a new customer's phone, address or old
+  // udhaar), the next answer is added to the original command, e.g. 'Ali ne paise diye' + 'teen sau'.
   String? _followUpBase;
   String? _followUpKind;
   bool _awaitingConfirmation = false;
@@ -327,6 +327,13 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       }
     }
 
+    // While a new customer's details are being asked, "cancel" / "rehne do" ends the questions and sends nothing.
+    // "nahi" only skips the question.
+    if (_followUpBase != null && customerDetailQuestions.contains(_followUpKind) && stopsQuestions(text)) {
+      _cancelAction();
+      return;
+    }
+
     setState(() {
       _isProcessing = true;
       _awaitingConfirmation = false;
@@ -336,8 +343,9 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
     // Join the reply to the question it answers only when it looks like an answer;
     // "2 kilo chawal becho" after "kitne paise?" is a new command, not an amount.
-    final sendText =
-        _followUpBase != null && looksLikeFollowUpAnswer(text, _followUpKind) ? '${_followUpBase!} $text' : text;
+    final sendText = _followUpBase != null && looksLikeFollowUpAnswer(text, _followUpKind)
+        ? joinFollowUp(_followUpBase!, text, _followUpKind)
+        : text;
     _followUpBase = null;
     _followUpKind = null;
 
@@ -346,7 +354,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       final client = ApiClient();
       res = await client.post('/ai/intent', {
         'text': sendText,
-        'context': _conversationContext,
+        // Says which questions this app can answer; the server asks an older app none of them
+        'context': {...?_conversationContext, 'can_answer': customerDetailQuestions},
       });
     } catch (e) {
       // Voice commands are processed on the server (SRS FR-14). Never invent a
@@ -364,9 +373,10 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     if (!mounted) return;
 
     final followUp = res['follow_up_prompt'];
-    if (followUp == 'ASK_AMOUNT' || followUp == 'ASK_NAME') {
+    if (followUp is String &&
+        (followUp == 'ASK_AMOUNT' || followUp == 'ASK_NAME' || customerDetailQuestions.contains(followUp))) {
       _followUpBase = sendText;
-      _followUpKind = followUp as String;
+      _followUpKind = followUp;
     }
 
     // Handle intents that need confirmation before executing

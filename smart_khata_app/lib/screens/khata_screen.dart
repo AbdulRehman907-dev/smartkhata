@@ -802,13 +802,6 @@ class _KhataScreenState extends State<KhataScreen> {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.person_add_alt_1, color: AppConstants.deepEmerald, size: 26),
-            tooltip: 'Add Customer',
-            onPressed: () => _showAddEditCustomerDialog(),
-          ),
-        ],
       ),
       body: Column(
         children: [

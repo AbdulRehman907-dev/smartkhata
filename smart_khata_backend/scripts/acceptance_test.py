@@ -33,7 +33,13 @@ C = httpx.Client(timeout=60)
 RUN = uuid.uuid4().hex[:6]
 RESULTS = []
 TODAY_PK = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")
-TODAY_UTC = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def pk_day(ts: str) -> str:
+    """The Pakistan day of a saved timestamp. Reports count the shop's days, which start at 19:00 UTC."""
+    dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    dt = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return (dt.astimezone(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d")
 
 
 def check(tc, req, name, ok, detail=""):
@@ -344,14 +350,18 @@ check("TC-15", "FR-09", "Other shop's invoice not found", C.get(f"{API}/invoice/
 check("TC-15", "FR-09", "Employee can get own order's invoice", C.get(f"{API}/invoice/{o1['id']}/pdf", headers=H(E)).status_code == 200)
 
 # ───────────────────────── FR-10 Reports ─────────────────────────
-rep = get(f"/reports/summary?start_date={TODAY_UTC}&end_date={TODAY_UTC}", O).json()
+# The Pakistan days this run covers: a run near midnight Pakistan time spans two of them. (Asking for the UTC
+# date made TC-16 fail for every run between 00:00 and 05:00 Pakistan time, as on 8 Dec 2026 at 00:00.)
+REPORT_DAYS = (TODAY_PK, (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d"))
+def in_report(ts): return REPORT_DAYS[0] <= pk_day(ts) <= REPORT_DAYS[1]
+rep = get(f"/reports/summary?start_date={REPORT_DAYS[0]}&end_date={REPORT_DAYS[1]}", O).json()
 orders_today = get("/orders", O).json()
-gross_sales = sum(o["total_amount"] for o in orders_today if o["created_at"].startswith(TODAY_UTC))
+gross_sales = sum(o["total_amount"] for o in orders_today if in_report(o["created_at"]))
 check("TC-16", "FR-10", "Revenue net of returns (sales - 270 returned)", abs(rep["total_revenue"] - (gross_sales - 270)) < 0.01, (rep["total_revenue"], gross_sales))
 check("TC-16", "FR-10", "Gross profit = revenue - COGS; net = gross - expenses",
       abs(rep["gross_profit"] - (rep["total_revenue"] - rep["cost_of_goods_sold"])) < 0.01
       and abs(rep["net_profit"] - (rep["gross_profit"] - rep["total_expenses"])) < 0.01)
-salaries = sum(e["amount"] for e in get("/cashbook/expenses", O).json() if e["category"] == "salary" and e["date"].startswith(TODAY_UTC))
+salaries = sum(e["amount"] for e in get("/cashbook/expenses", O).json() if e["category"] == "salary" and in_report(e["date"]))
 check("TC-16", "FR-10", "Expenses = utilities 500 + salaries paid; purchases, supplier payments, transfers excluded",
       abs(rep["total_expenses"] - (500 + salaries)) < 0.01, (rep["total_expenses"], salaries))
 dash = get("/reports/dashboard", O).json()

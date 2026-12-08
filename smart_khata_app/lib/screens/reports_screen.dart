@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/pk_time.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -15,6 +16,9 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
   Map<String, dynamic>? _summaryData;
   Map<String, dynamic>? _ledgerData;
   Map<String, dynamic>? _forecastData;
+  String? _summaryError;
+  String? _ledgerError;
+  String? _forecastError;
   bool _isLoading = true;
   // Report period (SRS UC-12): today, this week, this month, or a custom range
   String _period = 'today';
@@ -60,24 +64,98 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
     _loadReportsData();
   }
 
+  /// Each tab loads on its own. One that fails shows why and never empties the others: on 8 Dec 2026 the live
+  /// summary failed, and the cash book tab showed Rs. 0 although the cash book itself was fine.
   Future<void> _loadReportsData() async {
     setState(() => _isLoading = true);
-    try {
-      final client = ApiClient();
-      final r = _range;
-      final summary = await client.get('/reports/summary?start_date=${_fmt(r.start)}&end_date=${_fmt(r.end)}');
-      final ledger = await client.get('/cashbook/ledger');
-      final forecast = await client.get('/forecast');
+    await Future.wait([_loadSummary(), _loadLedger(), _loadForecast()]);
+    if (mounted) setState(() => _isLoading = false);
+  }
 
-      setState(() {
-        _summaryData = summary;
-        _ledgerData = ledger;
-        _forecastData = forecast;
-        _isLoading = false;
-      });
+  String _errorText(Object e) => e.toString().replaceAll(RegExp(r'\w*Exception: '), '');
+
+  Future<void> _loadSummary() async {
+    final r = _range;
+    try {
+      final data = await ApiClient().get('/reports/summary?start_date=${_fmt(r.start)}&end_date=${_fmt(r.end)}');
+      if (mounted) {
+        setState(() {
+          _summaryData = Map<String, dynamic>.from(data as Map);
+          _summaryError = null;
+        });
+      }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _summaryData = null;
+          _summaryError = _errorText(e);
+        });
+      }
     }
+  }
+
+  Future<void> _loadLedger() async {
+    try {
+      final data = await ApiClient().get('/cashbook/ledger');
+      if (mounted) {
+        setState(() {
+          _ledgerData = Map<String, dynamic>.from(data as Map);
+          _ledgerError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _ledgerData = null;
+          _ledgerError = _errorText(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _loadForecast() async {
+    try {
+      final data = await ApiClient().get('/forecast');
+      if (mounted) {
+        setState(() {
+          _forecastData = Map<String, dynamic>.from(data as Map);
+          _forecastError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _forecastData = null;
+          _forecastError = _errorText(e);
+        });
+      }
+    }
+  }
+
+  Widget _loadError(String what, String error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, color: AppConstants.alertRed, size: 40),
+            const SizedBox(height: 12),
+            Text('Could not load the $what.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppConstants.charcoal, fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 6),
+            Text(error, textAlign: TextAlign.center, style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _loadReportsData,
+              style: ElevatedButton.styleFrom(backgroundColor: AppConstants.deepEmerald),
+              child: const Text('TRY AGAIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -117,6 +195,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
   }
 
   Widget _buildSummaryTab() {
+    if (_summaryError != null) return _loadError('summary', _summaryError!);
     if (_summaryData == null) return const Center(child: Text('No summary data available', style: TextStyle(color: AppConstants.textMuted)));
     final r = _range;
     return SingleChildScrollView(
@@ -179,6 +258,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
   }
 
   Widget _buildCashbookTab() {
+    if (_ledgerError != null) return _loadError('cash book', _ledgerError!);
     final entries = (_ledgerData?['entries'] as List?) ?? [];
     final wallets = (_ledgerData?['wallet_balances'] as Map<String, dynamic>?) ?? {
       'cash': 0.0,
@@ -233,12 +313,16 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          w['name'] as String,
-                          style: GoogleFonts.inter(
-                            color: AppConstants.charcoal,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                        Flexible(
+                          // A large phone font must not push the icon out of the card
+                          child: Text(
+                            w['name'] as String,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(
+                              color: AppConstants.charcoal,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         Icon(w['icon'] as IconData, color: color, size: 18),
@@ -283,7 +367,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
                           child: Icon(isInflow ? Icons.arrow_downward : Icons.arrow_upward, color: isInflow ? AppConstants.deepEmerald : AppConstants.alertRed),
                         ),
                         title: Text(e['description'] ?? 'Cash Entry', style: const TextStyle(color: AppConstants.charcoal, fontWeight: FontWeight.bold)),
-                        subtitle: Text('${e['date'].toString().split('T')[0]} • $method', style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
+                        subtitle: Text('${pakistanDate(e['date'])} • $method', style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -302,6 +386,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
   }
 
   Widget _buildForecastTab() {
+    if (_forecastError != null) return _loadError('forecast', _forecastError!);
     final forecasts = (_forecastData?['forecasts'] as List?) ?? [];
     if (forecasts.isEmpty) {
       return const Center(child: Text('No forecast data available', style: TextStyle(color: AppConstants.textMuted)));

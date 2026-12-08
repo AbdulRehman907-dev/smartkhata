@@ -1,6 +1,6 @@
 # Smart Khata: project status and handoff
 
-Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. The voice work of 6–7 Dec (backend only, commit `a74d084`) is pushed and live on Render; no new APK was needed.
+Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal to `main` when pushed (`main` is what Render deploys). Everything of 4–5 Dec is pushed and released as APK build 6. Voice rounds 2–4 of 6–7 Dec (backend only, commit `a74d084`) are pushed and live on Render; no new APK was needed. Round 5 (7 Dec evening, also backend only) goes live when it is pushed to `main`. The 7–8 Dec Reports, inventory and Add Stock work and the 8 Dec voice work (customer details, accuracy) change both: their backend part goes live when pushed to `main`, and their app part needs a new APK (build 7).
 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
@@ -27,7 +27,7 @@ Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **Voice command understanding:** TF-IDF character n-grams with Logistic Regression.
   - File: `app/ml_models/intent_model.joblib`
   - Trained from `ml/intent_dataset/` on 19 intents.
-  - 89.4% cross-validated accuracy (94% on Urdu script). It asks the user to repeat when it is less than 60% sure.
+  - The whole voice system (model + rules) gets 95.4% of 152 new hand-written commands right (`ml/intent_dataset/final_eval.jsonl`, scored once). The model alone: 90.0% ± 2.5% cross-validated on unseen sentence patterns, 96.1% of the commands it is sure of. It asks the user to repeat when it is less than 60% sure.
 - **Reading amounts, names and quantities:** rules in `app/services/ai_service.py`. The confirm token carries the exact plan shown to the user; if the data changed before confirming, nothing is saved (409).
 - **Restock forecast:** Linear Regression, a moving average, or a threshold rule, depending on how much sales history a product has (`app/services/forecast_service.py`).
 - **Speech-to-text and text-to-speech:** on the phone (`speech_to_text`, `flutter_tts`, Urdu `ur_PK`). No cloud AI is used.
@@ -37,8 +37,8 @@ Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 381 backend tests (91% coverage of `app/services`) pass (7 Dec 2026); 29 Flutter tests pass (5 Dec). CI fails below 70% coverage of `app/services`.
-  - Acceptance suite: 97 of 97 checks pass (rerun 6 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
+  - 526 backend tests pass (8 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 60 Flutter tests pass and `flutter analyze` finds no issues (8 Dec). CI fails below 70% coverage of `app/services`.
+  - Acceptance suite: 97 of 97 checks pass (rerun 8 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
 
@@ -98,15 +98,37 @@ Last updated: 7 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
   - Two people in one command, a product word inside a customer's name, English word order ("Hamza Traders paid 5000"), "chai pani", "pauna kilo", someone's phone number, and a report for a date of the month.
 - Pushed to `main` as `a74d084` on 7 Dec: CI run #24 passed, and the phone confirmed Render serves it ("chai pani 300" is filed as operations).
 - Keep-alive ping: run #13 failed when Render refused three pings within 45 s. It now keeps trying for 5 minutes and logs why it failed (commit `b4d72e1`, pushed 7 Dec; run #14 passed).
-- The intent model was not retrained: 37 extra training sentences made held-out accuracy lower on all 5 paired seeds (5 points on average), so they were dropped and the rules handle those phrasings. The model stays at 89.4% ± 1.9%.
+- The intent model was not retrained: 37 extra training sentences made held-out accuracy lower on all 5 paired seeds (5 points on average), so they were dropped and the rules handle those phrasings. The model stayed at 89.4% ± 1.9% (retrained on 8 Dec with a wider normaliser: see Done on 8 Dec).
+- Fifth voice round (7 Dec evening), from a phone screenshot: "tell me alis remaining balance" got every customer's total instead of Ali's balance. That and the English phrasings like it are fixed with 41 more regression tests (`tests/test_voice_round2.py`, now 229); the list is in `TEST_REPORT.md`, item 13. Highlights:
+  - A name typed with an 's' ("alis balance", "Ali Razas balance") finds that customer. A name the shop does not have ("sajid's balance") is no longer answered with the total.
+  - "total balance of all customers" is no longer offered as a new customer. The total names the three customers who owe the most, and "how much do i owe" gives what the shop owes its suppliers.
+  - "noor paid 200 today" was offered as an expense and "bilal paid 200 today" as attendance; both are payments now. "paid ali 500" (money going out) is explained and not saved.
+  - English questions ("did ali pay 500", "what is bilal's salary") are no longer offered as a payment or a salary payment.
+
+## Done on 7–8 Dec 2026 (not pushed or released yet)
+- From four phone screenshots (details in `TEST_REPORT.md`, item 14):
+  - Reports no longer shows Rs. 0 when one of its three requests fails: each tab loads on its own and says when it could not load. The report totals on the server no longer fail on records with empty fields. Which record broke the live summary is not confirmed (it needs the Render log from when Reports was opened).
+  - One add button on Customers & Khata and on Inventory (the round one at the bottom). The POS search has no QR icon.
+  - Add Stock asks for the buying price, the selling price and the wallet that paid. The buying price becomes the quantity-weighted average. Supplier deliveries still record the newest buying price, as SDD 6.2 says (the owner kept it on 8 Dec). The payment is a `purchases` entry in the Cash Book, not counted in profit.
+  - A product's options sheet scrolls on short phones, and the Inventory banner fits a 360 px phone.
+- Design and plan: `docs/superpowers/specs/2026-12-07-add-stock-average-price-design.md`, `docs/superpowers/plans/2026-12-07-add-stock-average-price.md`.
+- Acceptance TC-16 no longer fails for runs between 00:00 and 05:00 Pakistan time.
+
+## Done on 8 Dec 2026 (not pushed or released yet)
+- **New customers by voice, with their details** (details in `TEST_REPORT.md`, item 16). "naya customer Usman Ghani" now asks, one at a time, for the phone, the address and any old udhaar; "nahi" skips one, and details said at once are not asked again. Only the new app (build 7) gets the questions; older apps get the confirm card straight away. A known customer's details can be changed by voice ("Ali ka naya number 0300…", "Ali ka pata Main Bazar likho"): the card shows old → new and saves only on Confirm. Design: `docs/superpowers/specs/2026-12-08-voice-customer-details-design.md`.
+- **Four review findings fixed** (item 15): prices of NaN or Infinity from other clients are refused (422); the Add Stock dialog frees its text boxes; its choices show their whole label on a 375 px phone; the Reports cash book list shows the Pakistan date.
+- **Voice accuracy above 95%** (item 17): the whole system went from 92.8% to 95.4% on 152 new commands written before any change. The normaliser now knows Punjabi, regional and English words and spoken numbers, and the app's model is trained on every sentence pattern. Re-run with `py -3.13 ml/intent_dataset/system_eval.py`.
 
 ## Still to do
-1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
+1. **Re-test on the phones** after updating to build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary, "tell me alis remaining balance"), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.
 2. **TC-23 usability session** with 5 shopkeepers (manual; see the SDD).
 3. **Change the Atlas password** after the demo (it was shared in a chat), then update `.env` and Render's `MONGO_URI`.
 4. CLAUDE.md in the repo root is empty and untracked. Check with the user.
 5. Decide whether the app needs a way to give a customer's advance back (a refund). Today the advance stays on the khata until it is used; voice names it and says a refund is not recorded yet.
 6. Optional: set up a free uptime monitor so the server never sleeps (see Release and hosting).
+7. **Release build 7** for the 7–8 Dec app changes (Reports, Add Stock, customer questions by voice), after they are committed and pushed.
+8. **Check the Render log** from when Reports showed Rs. 0 (a Traceback near `/api/reports/summary` or `/api/forecast`), to confirm which record broke it.
+9. Optional: collect real commands from shopkeepers in `ml/intent_dataset/field_phrases.jsonl`; the accuracy sets were written by the developer.
 
 ## Possible future work (for the report)
 - Silent updates need the Play Store (USD 25 developer account and a proper release key).

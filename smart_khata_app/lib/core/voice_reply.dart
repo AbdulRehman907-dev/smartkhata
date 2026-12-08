@@ -60,12 +60,37 @@ const _commandWords = {
   'تنخواہ', 'حاضری', 'بل', 'کتنا', 'کتنی', 'کتنے', 'کیا', 'سیل', 'خرچہ',
 };
 
+/// The questions about a new customer's details that this app answers. Every request says so, and the server asks
+/// only these (an older app gets none).
+const customerDetailQuestions = ['ASK_PHONE', 'ASK_ADDRESS', 'ASK_OPENING_BALANCE'];
+
+// The word put before an answer, so the server reads it as that detail: "... number 0300...", "... pata Main Bazar".
+const _answerLabels = {'ASK_PHONE': 'number', 'ASK_ADDRESS': 'pata', 'ASK_OPENING_BALANCE': 'purana udhaar'};
+const _skipWords = {'nahi', 'nahin', 'nhi', 'no', 'none', 'skip', 'koi', 'نہیں', 'کوئی'};
+const _udhaarWords = {'udhaar', 'udhar', 'baqaya', 'hai', 'he', 'ادھار', 'بقایا', 'ہے'};
+// Goods said with a quantity are a sale, never an address ("Ali ko 2 kilo cheeni do").
+const _unitWords = {'kilo', 'kg', 'gram', 'gm', 'litre', 'liter', 'packet', 'dozen', 'darjan', 'کلو', 'گرام', 'لیٹر',
+    'پیکٹ', 'درجن'};
+const _stopPhrases = ['cancel', 'mansookh', 'rehne do', 'chhoro', 'stop', 'منسوخ', 'رہنے دو', 'چھوڑو'];
+
+/// Does this reply end the customer questions, saving nothing? "nahi" only skips one question.
+bool stopsQuestions(String text) => hasPhrase(text, _stopPhrases);
+
+/// The command so far with the answer added, after the question's word for a customer detail.
+String joinFollowUp(String base, String reply, String? kind) {
+  final label = _answerLabels[kind];
+  return label == null ? '$base $reply' : '$base $label $reply';
+}
+
 /// Can this reply answer the pending question? "how much?" (ASK_AMOUNT) takes only an amount
 /// ("teen sau", "500 rupay"); "who?" (ASK_NAME) takes a short name or a phone number.
+/// The customer questions take a phone number, an address or an old udhaar, or "nahi" to skip one.
 /// Anything else is a new command: "2 kilo chawal becho" is not an amount.
 bool looksLikeFollowUpAnswer(String text, String? kind) {
   final words = _words(text);
-  if (words.isEmpty || words.length > 4) return false;
+  if (words.isEmpty) return false;
+  if (customerDetailQuestions.contains(kind)) return _answersCustomerQuestion(text, words, kind!);
+  if (words.length > 4) return false;
   if (kind == 'ASK_AMOUNT') {
     var hasNumber = false;
     for (final w in words) {
@@ -82,6 +107,21 @@ bool looksLikeFollowUpAnswer(String text, String? kind) {
     return !_anyDigit.hasMatch(text) && !words.any(_commandWords.contains);
   }
   return false;
+}
+
+bool _answersCustomerQuestion(String text, List<String> words, String kind) {
+  if (words.every(_skipWords.contains)) return true;
+  switch (kind) {
+    case 'ASK_PHONE':
+      return _phoneToken.hasMatch(text.replaceAll(RegExp(r'[\s\-]'), ''));
+    case 'ASK_ADDRESS':
+      return words.length <= 12 && !words.any((w) => _commandWords.contains(w) || _unitWords.contains(w));
+    default: // ASK_OPENING_BALANCE: an amount with "udhaar hai" or "rupay" around it, or "koi udhaar nahi"
+      return words.length <= 6 &&
+          words.any((w) => _numberToken.hasMatch(w) || _numberWords.contains(w) || _skipWords.contains(w)) &&
+          words.every((w) => _numberToken.hasMatch(w) || _numberWords.contains(w) || _moneyWords.contains(w) ||
+              _udhaarWords.contains(w) || _skipWords.contains(w));
+  }
 }
 
 // Replies that start with one of these say why nothing was done.

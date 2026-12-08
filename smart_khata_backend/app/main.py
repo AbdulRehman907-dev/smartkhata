@@ -1,6 +1,10 @@
+import math
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import (
     auth, inventory, suppliers, customers, orders,
@@ -353,6 +357,24 @@ app = FastAPI(
 )
 
 app.add_middleware(TenantContextMiddleware)
+
+
+def _json_safe(value):
+    """NaN and Infinity as text, so they can be written as JSON."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def refused_request(request: Request, exc: RequestValidationError):
+    # FastAPI's own reply repeats the value it refused. A NaN or Infinity sent by another program cannot be written
+    # back as JSON, so the reply failed with a server error instead of a 422.
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_json_safe(exc.errors()))})
 
 # Enable CORS for Flutter mobile client and Web
 app.add_middleware(

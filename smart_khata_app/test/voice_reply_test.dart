@@ -51,6 +51,55 @@ void main() {
     });
   });
 
+  group('Answer to a customer detail question', () {
+    test('the phone question takes a phone number or "nahi"', () {
+      for (final t in ['03001234567', '0300 1234567', '0300-1234567', 'nahi', 'koi nahi', 'نہیں']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isTrue, reason: t);
+      }
+      for (final t in ['2 kilo chawal becho', 'Ali ka khata batao', '500', '']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isFalse, reason: t);
+      }
+    });
+
+    test('the address question takes an address, not a new command', () {
+      for (final t in ['Main Bazar Sahiwal', 'gali 4 makaan 12', 'House 12 Street 4 Gulberg Lahore', 'مین بازار ساہیوال',
+          'nahi']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_ADDRESS'), isTrue, reason: t);
+      }
+      for (final t in ['Ali ko 2 kilo cheeni udhaar di', 'Ali ko 2 kilo cheeni do', 'aaj ki sale kitni hui',
+          'Ali ka khata batao', '', List.filled(13, 'gali').join(' ')]) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_ADDRESS'), isFalse, reason: t);
+      }
+    });
+
+    test('the old udhaar question takes an amount or "nahi"', () {
+      for (final t in ['1500', 'pandrah sau', '1500 udhaar hai', '1500 rupay', 'nahi', 'koi udhaar nahi', 'نہیں']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_OPENING_BALANCE'), isTrue, reason: t);
+      }
+      for (final t in ['2 kilo chawal becho', '']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_OPENING_BALANCE'), isFalse, reason: t);
+      }
+    });
+
+    test('an answer is added with the question word in front', () {
+      expect(joinFollowUp('naya customer Usman', '03001234567', 'ASK_PHONE'), 'naya customer Usman number 03001234567');
+      expect(joinFollowUp('naya customer Usman', 'Main Bazar', 'ASK_ADDRESS'), 'naya customer Usman pata Main Bazar');
+      expect(joinFollowUp('naya customer Usman', '1500', 'ASK_OPENING_BALANCE'),
+          'naya customer Usman purana udhaar 1500');
+      expect(joinFollowUp('Ali ne paise diye', '500', 'ASK_AMOUNT'), 'Ali ne paise diye 500');
+    });
+
+    test('cancel stops the questions; nahi only skips one', () {
+      for (final t in ['cancel', 'cancel karo', 'rehne do', 'mansookh', 'منسوخ', 'chhoro']) {
+        expect(stopsQuestions(t), isTrue, reason: t);
+      }
+      for (final t in ['nahi', 'Main Bazar', '1500']) {
+        expect(stopsQuestions(t), isFalse, reason: t);
+      }
+      expect(customerDetailQuestions, ['ASK_PHONE', 'ASK_ADDRESS', 'ASK_OPENING_BALANCE']);
+    });
+  });
+
   group('Success tick in the history', () {
     test('follows the server when it says', () {
       expect(isSuccessfulResult({'intent': 'check_stock', 'reply': 'x', 'ok': false}), isFalse);

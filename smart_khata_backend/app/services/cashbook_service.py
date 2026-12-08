@@ -12,6 +12,11 @@ WALLETS = ["cash", "jazzcash", "easypaisa", "nayapay", "bank"]
 NON_PROFIT_EXPENSE_CATEGORIES = {"purchases", "supplier", "supplier_payment", "refund", "transfer"}
 
 
+def _num(value: Any, default: float = 0.0) -> float:
+    """A saved number. An empty (null) field, which an older record can have, counts as a missing one."""
+    return default if value is None else float(value)
+
+
 def _wallet(method: Optional[str]) -> str:
     m = (method or "cash").lower()
     return m if m in WALLETS else "cash"
@@ -130,7 +135,7 @@ async def get_cashbook_ledger() -> Dict[str, Any]:
             "description": f"Sale Payment (Invoice #{o.get('invoice_no') or str(o['_id'])[:8]})",
             "amount": o["amount_paid_now"],
             "payment_method": _wallet(method),
-            "date": o.get("created_at", "")
+            "date": o.get("created_at") or ""
         })
 
     # 2. Khata payments received
@@ -139,10 +144,10 @@ async def get_cashbook_ledger() -> Dict[str, Any]:
         entries.append({
             "type": "inflow",
             "category": "khata_payment",
-            "description": f"Customer Payment ({p.get('note', 'Khata payment')})",
-            "amount": p["amount"],
+            "description": f"Customer Payment ({p.get('note') or 'Khata payment'})",
+            "amount": _num(p.get("amount")),
             "payment_method": _wallet(p.get("payment_method")),
-            "date": p.get("date", "")
+            "date": p.get("date") or ""
         })
 
     # 3. Expenses, supplier payments, and salaries
@@ -150,11 +155,11 @@ async def get_cashbook_ledger() -> Dict[str, Any]:
     for e in expenses:
         entries.append({
             "type": "outflow",
-            "category": e.get("category", "misc"),
-            "description": f"Expense: {e.get('note', '')}",
-            "amount": e["amount"],
+            "category": e.get("category") or "misc",
+            "description": f"Expense: {e.get('note') or ''}",
+            "amount": _num(e.get("amount")),
             "payment_method": _wallet(e.get("payment_method")),
-            "date": e.get("date", "")
+            "date": e.get("date") or ""
         })
 
     # 4. Cash refunds for customer returns
@@ -166,7 +171,7 @@ async def get_cashbook_ledger() -> Dict[str, Any]:
             "description": f"Refund for return on order #{str(r.get('order_id', ''))[:8]}",
             "amount": r["cash_refund"],
             "payment_method": _wallet(r.get("wallet")),
-            "date": r.get("created_at", "")
+            "date": r.get("created_at") or ""
         })
 
     # 5. Transfers between wallets (linked pair, no effect on the total)
@@ -212,14 +217,14 @@ async def get_cashbook_ledger() -> Dict[str, Any]:
 def _order_cogs(orders: List[Dict[str, Any]]) -> float:
     cogs = 0.0
     for o in orders:
-        for item in o.get("line_items", []):
-            cogs += item.get("buying_price", 0.0) * item.get("quantity", 0.0)
+        for item in o.get("line_items") or []:
+            cogs += _num(item.get("buying_price")) * _num(item.get("quantity"))
     return cogs
 
 
 def _returns_value_and_cogs(returns: List[Dict[str, Any]]) -> tuple:
-    value = sum(r.get("total_value", 0.0) for r in returns)
-    cogs = sum(l.get("buying_price", 0.0) * l.get("quantity", 0.0) for r in returns for l in r.get("lines", []))
+    value = sum(_num(r.get("total_value")) for r in returns)
+    cogs = sum(_num(l.get("buying_price")) * _num(l.get("quantity")) for r in returns for l in r.get("lines") or [])
     return value, cogs
 
 
@@ -231,17 +236,18 @@ async def get_dashboard_metrics() -> Dict[str, Any]:
     today_returns = await db["returns"].find({"created_at": today}).to_list(2000)
     ret_value, ret_cogs = _returns_value_and_cogs(today_returns)
 
-    today_revenue = sum(o.get("total_amount", 0.0) for o in today_orders) - ret_value
+    today_revenue = sum(_num(o.get("total_amount")) for o in today_orders) - ret_value
     cogs = _order_cogs(today_orders) - ret_cogs
     today_profit = max(0.0, today_revenue - cogs)
-    cash_collected_from_orders = sum(o.get("amount_paid_now", 0.0) for o in today_orders)
+    cash_collected_from_orders = sum(_num(o.get("amount_paid_now")) for o in today_orders)
 
     today_khata_payments = await db["customer_payments"].find({"date": today}).to_list(2000)
-    cash_collected_from_khata = sum(p.get("amount", 0.0) for p in today_khata_payments)
+    cash_collected_from_khata = sum(_num(p.get("amount")) for p in today_khata_payments)
     total_cash_collected = cash_collected_from_orders + cash_collected_from_khata
 
     all_products = await db["products"].find({}).to_list(5000)
-    low_stock_count = sum(1 for p in all_products if p.get("current_stock", 0) <= p.get("low_stock_threshold", 5))
+    low_stock_count = sum(1 for p in all_products
+                          if _num(p.get("current_stock")) <= _num(p.get("low_stock_threshold"), 5.0))
 
     pending_customers = await db["customers"].find({"balance_due": {"$gt": 0}}).to_list(5000)
     pending_khata_total = sum(c.get("balance_due", 0.0) for c in pending_customers)
@@ -276,13 +282,13 @@ async def get_financial_summary(start_date: str, end_date: str) -> Dict[str, Any
     returns = await db["returns"].find({"created_at": days}).to_list(10000)
     ret_value, ret_cogs = _returns_value_and_cogs(returns)
 
-    total_revenue = sum(o.get("total_amount", 0.0) for o in orders) - ret_value
+    total_revenue = sum(_num(o.get("total_amount")) for o in orders) - ret_value
     cogs = _order_cogs(orders) - ret_cogs
     gross_profit = total_revenue - cogs
 
     expenses = await db["expenses"].find({"date": days}).to_list(10000)
     total_expenses = sum(
-        e.get("amount", 0.0) for e in expenses
+        _num(e.get("amount")) for e in expenses
         if (e.get("category") or "").lower() not in NON_PROFIT_EXPENSE_CATEGORIES
     )
 

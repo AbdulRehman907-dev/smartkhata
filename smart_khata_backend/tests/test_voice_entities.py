@@ -54,7 +54,8 @@ async def test_voice_supplier_payment_uses_supplier_ledger(client: AsyncClient, 
 async def test_voice_add_customer_and_product_and_salary(client: AsyncClient, owner_headers, employee_headers):
     h = owner_headers
     cust = await _intent(client, h, "naya customer Bilal Ahmed add karo")
-    assert cust["entities"] == {"name": "Bilal Ahmed", "phone": ""}
+    assert cust["entities"] == {"name": "Bilal Ahmed", "phone": "", "address": "", "opening_balance": 0.0,
+                                "credit_limit": 0.0, "type": "regular"}  # every detail the form has (8 Dec 2026)
     assert (await _intent(client, h, "naya customer add karo")).get("follow_up_prompt") == "ASK_NAME"
 
     prod = await _intent(client, h, "naya product Lipton Chai add karo qeemat 350")

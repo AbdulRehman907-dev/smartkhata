@@ -341,14 +341,14 @@ class _PosScreenState extends State<PosScreen> {
       ),
       body: Column(
         children: [
-          // Instant Search / Barcode Filter
+          // Instant search by name
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: TextField(
               controller: _searchController,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Search item or scan barcode / آئٹم تلاش کریں',
+                hintText: 'Search item / آئٹم تلاش کریں',
                 hintStyle: const TextStyle(fontSize: 14, color: AppConstants.textMuted),
                 prefixIcon: const Icon(Icons.search, color: AppConstants.deepEmerald),
                 suffixIcon: _searchController.text.isNotEmpty
@@ -359,7 +359,7 @@ class _PosScreenState extends State<PosScreen> {
                           setState(() {});
                         },
                       )
-                    : const Icon(Icons.qr_code_scanner, color: AppConstants.textMuted),
+                    : null,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 filled: true,
                 fillColor: AppConstants.surfaceWhite,

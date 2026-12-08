@@ -35,8 +35,8 @@ _CONFIRM_SUFFIX = " (تصدیق کے لیے ہاں دبائیں)"
 # Intents an employee may use (SRS Table 4.16 / FR-05). Everything else is owner-only.
 EMPLOYEE_INTENTS = {"check_stock", "check_price", "create_order", "mark_attendance", "calculate_change", "generate_bill", "unknown"}
 # Intents that change stock, money, or staff records and must be confirmed first.
-MUTATING_INTENTS = {"supplier_payment", "add_expense", "record_payment", "add_customer", "add_product",
-                    "add_stock", "mark_attendance", "pay_salary", "create_order"}
+MUTATING_INTENTS = {"supplier_payment", "add_expense", "record_payment", "add_customer", "update_customer",
+                    "add_product", "add_stock", "mark_attendance", "pay_salary", "create_order"}
 # Money and stock changes that are never recorded from a question, a "not" or a promise.
 _BLOCKABLE = {"supplier_payment", "add_expense", "record_payment", "add_stock", "pay_salary", "create_order"}
 
@@ -1010,6 +1010,15 @@ def _people_words(tokens: List[str], products: List[Dict[str, Any]]) -> Set[str]
     return {_canon(t) for i, t in enumerate(tokens) if t.isalpha() and i not in goods}
 
 
+def _possessive_names(words: Set[str], records: List[Dict[str, Any]]) -> Set[str]:
+    """'alis balance', 'Ali Razas khata': a name typed with an English possessive 's' and no apostrophe ("Ali's" is
+    already split at the apostrophe). Only when the word without the 's' is part of a known name and the word
+    itself is not, so 'Haris' stays Haris when both Hari and Haris are customers."""
+    known = {t for r in records for t in _name_tokens(r.get("name") or "")}
+    return {_canon(w[:-1]) for w in words
+            if len(w) >= 4 and w.endswith("s") and w.isascii() and w not in known and _canon(w[:-1]) in known}
+
+
 def _another_person(words: Set[str], best: Optional[Dict[str, Any]], records: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """'Bilal aur Ali Helper dono aaye', 'Ali aur Noor ne 500 diye': someone else named beside the one matched."""
     if not best:
@@ -1029,15 +1038,196 @@ def _best_name_match(text: str, records: List[Dict[str, Any]]) -> Optional[Dict[
     return _match_person({_canon(t) for t in tokens if t.isalpha()}, {t for t in tokens if _phone_digits(t)}, records)[0]
 
 
-def _name_from_command(text: str) -> str:
-    """The name in a command such as 'naya customer Bilal Ahmed add karo 0312...' -> 'Bilal Ahmed'."""
-    raw = _TOKEN.findall(_prep(text))
+def _name_from_tokens(raw: List[str]) -> str:
+    """The name among command words: ['naya', 'customer', 'Bilal', 'Ahmed', 'add', 'karo'] -> 'Bilal Ahmed'."""
     lower = [w.lower() for w in raw]
     in_numbers = {i for _, s, e in _number_runs(lower) for i in range(s, e + 1)}
     keep = [w for i, (w, lw) in enumerate(zip(raw, lower))
             if lw.isalpha() and i not in in_numbers and lw not in _FILLER_WORDS and lw not in _UNIT_OF
             and lw not in _MONEY and lw not in _MULTIPLIERS]
     return " ".join(keep).strip()
+
+
+def _name_from_command(text: str) -> str:
+    """The name in a command such as 'naya customer Bilal Ahmed add karo 0312...' -> 'Bilal Ahmed'."""
+    return _name_from_tokens(_TOKEN.findall(_prep(text)))
+
+
+# A customer's details said by voice: "naya customer Usman Ghani number 0300... pata Main Bazar purana udhaar 1500
+# limit 5000 zamindar". The app adds the answer to a question with the question's word in front ("... number
+# 0300...", "... pata Main Bazar", "... purana udhaar 1500"), so the same words read a sentence and its answers.
+_ADDRESS_LABELS = set("pata patta address adress addres mohalla muhalla mohallah پتہ پتا ایڈریس محلہ".split())
+_OPENING_LABELS = set("udhaar udhar ادھار baqaya bakaya baqaaya بقایا بقایہ opening balance".split())
+_OPENING_MODIFIERS = set("purana purani puraana pehle pehla pehlay pichla pichhla پرانا پرانی پہلے پچھلا".split())
+_LIMIT_LABELS = set("limit limt hadd حد لمٹ لیمٹ".split())
+_NAME_LABELS = set("naam name named called نام".split())
+_SKIP_WORDS = set("nahi nahin nhi nahee no none skip koi نہیں نہی کوئی".split())
+_LIMIT_OFF = set("khatam hata hatao hatado remove ختم ہٹا ہٹاؤ".split())  # "limit khatam kar do": no limit
+_CUSTOMER_NOUNS = set("customer customers costumer gahak gaahak grahak کسٹمر گاہک".split())
+_KIND_WORDS = {"farmer": "zamindar zamindaar zamidar kisan kissan farmer زمیندار کسان",
+               "merchant": "dukandar dukaandar merchant shopkeeper دکاندار",
+               "wholesaler": "wholesaler wholesale thok تھوک ہولسیلر"}
+_KIND_OF = {w: kind for kind, words in _KIND_WORDS.items() for w in words.split()}
+_KIND_LABEL = {"regular": "عام گاہک", "merchant": "دکاندار", "farmer": "زمیندار", "wholesaler": "ہول سیلر"}
+# Words around an address that are not part of it ("pata Main Bazar hai", "pata Main Bazar likh do")
+_ADDRESS_EDGE = set("hai he ہے ka ki ke کا کی کے likh likho likhdo do kar karo kardo shamil add save rehta rehti "
+                    "rehte رہتا رہتی رہتے".split())
+_NOT_A_NAME = (_CUSTOMER_NOUNS | _SKIP_WORDS | _ADDRESS_LABELS | _OPENING_LABELS | _OPENING_MODIFIERS | _LIMIT_LABELS
+               | _NAME_LABELS | _LIMIT_OFF | set(_KIND_OF) | _PRONOUNS | set("ہول سیلر rehta rehti rehte".split()))
+_NEW_ADJ = set("naya nayi naye new nawan nawi نیا نئی نئے".split())
+_KHATA_NOUNS = set("khata khaata account کھاتہ کھاتا".split())
+_OPEN_WORDS = set("kholo khol kholna kholdo open کھولو کھول".split())
+_ADD_WORDS = set("add shamil register banao bana banana darj create daalo dalo شامل بناؤ بنا درج".split())
+
+
+def _says_new_customer(tokens: List[str], someone_known: bool = False) -> bool:
+    """'naya customer ...', 'customer add karo ...', 'Usman ko customer bana do'; and, when no known customer is
+    named, 'Usman ka khata kholo' / 'open account for Usman'. Never 'Ali ka naya number ...'."""
+    labels = _PHONE_WORDS | _ADDRESS_LABELS | _LIMIT_LABELS
+    for i, t in enumerate(tokens):
+        if (t in _NEW_ADJ and i + 1 < len(tokens) and tokens[i + 1] not in labels
+                and set(tokens[i + 1:i + 3]) & (_CUSTOMER_NOUNS | _KHATA_NOUNS)):
+            return True
+    words = set(tokens)
+    if words & _CUSTOMER_NOUNS and words & _ADD_WORDS:
+        return True
+    return not someone_known and bool(words & _KHATA_NOUNS and words & (_OPEN_WORDS | _ADD_WORDS))
+
+
+# Words that make a category said for a known customer a change ("Haji Rafiq ko zamindar likh do", "Khalid zamindar hai")
+_CHANGE_WORDS = set("likh likho likhdo kar karo kardo badal badlo bana banao change update set hai ہے لکھ لکھو کر کرو "
+                    "بدل بدلو بنا بناؤ".split())
+
+
+def _changes_a_customer(cmd: "_Cmd", has_lines: bool) -> bool:
+    """'Ali Raza ka number 0300... likh do', 'Noor Bibi ka pata Main Bazar hai', 'Ali ki limit 5000 kar do', 'Haji Rafiq
+    ko zamindar likh do': a known customer named with a detail and its new value. Never a question ('Ali ka number kya
+    hai'), a sale, a payment, goods, a new customer, or a supplier or employee who has that name."""
+    tokens = cmd.tokens
+    if has_lines or _says_new_customer(tokens, True) or cmd.says(_GAVE_WORDS | {"becho", "bech", "sell"}):
+        return False
+    pairs = set(zip(tokens, tokens[1:]))
+    if (cmd.says(_QUESTION | _SHOW_WORDS | _ASK_WORDS) or (tokens and tokens[0] in _EN_QUESTION_START | {"کیا"})
+            or pairs & {("how", "much"), ("how", "many")}):
+        return False
+    said = _customer_details(cmd.text)
+    words = {_canon(t) for t in _tokens(_prep(said["name"]))}
+    as_customer = _top_score(words, set(), cmd.customers)  # by name: a number said is the new one
+    if not as_customer or as_customer < max(_top_score(words, set(), cmd.suppliers),
+                                            _top_score(words, set(), cmd.employees)):
+        return False
+    return bool((said["phone"] and set(tokens) & _PHONE_WORDS) or said["address"] or said["credit_limit"] is not None
+                or (said["type"] and cmd.says(_CHANGE_WORDS)))
+
+
+def _trim_address(span: List[int], low: List[str], raw: List[str]) -> List[int]:
+    tail = _ADDRESS_EDGE | _OPENING_MODIFIERS | _MONEY
+    while span and (low[span[-1]] in tail or not raw[span[-1]][0].isalnum()):
+        span = span[:-1]
+    while span and (low[span[0]] in _ADDRESS_EDGE or not raw[span[0]][0].isalnum()):
+        span = span[1:]
+    return span
+
+
+def _customer_details(text: str) -> Dict[str, Any]:
+    """A customer's name, phone, address, old udhaar, credit limit and category said in a command. None: not said;
+    "" or 0.0: said as none ('number nahi', 'pata nahi', 'purana udhaar nahi', 'limit khatam')."""
+    prepped = _prep(text)
+    found = list(_TOKEN.finditer(prepped))
+    raw = [m.group(0) for m in found]
+    low = [w.lower() for w in raw]
+    n = len(low)
+
+    def at(i: int) -> str:
+        return low[i] if 0 <= i < n else ""
+
+    used: Set[int] = set()
+    out: Dict[str, Any] = {"name": "", "phone": None, "address": None, "opening_balance": None,
+                           "credit_limit": None, "type": None}
+    # Phone: the number, with 'phone number' said before it; or 'number nahi'
+    phone_at = next((i for i, t in enumerate(low) if _phone_digits(t)), None)
+    if phone_at is not None:
+        out["phone"] = _phone_digits(low[phone_at])
+        j = phone_at
+        while j >= 0 and (j == phone_at or low[j] in _PHONE_WORDS):
+            used.add(j)
+            j -= 1
+    else:
+        skip = next((i for i, t in enumerate(low) if t in _PHONE_WORDS and at(i + 1) in _SKIP_WORDS), None)
+        if skip is not None:
+            out["phone"] = ""
+            used.update((skip, skip + 1))
+    # Category
+    for i, t in enumerate(low):
+        kind = _KIND_OF.get(t) or ("wholesaler" if t == "ہول" and at(i + 1) == "سیلر" else None)
+        if kind:
+            out["type"] = out["type"] or kind
+            used.update((i, i + 1) if t == "ہول" else (i,))
+    runs = _number_runs(low)
+    run_start = {e: s for _, s, e in runs}
+    # Address: the words after 'pata' up to the next detail ('gali number 4' stays: no phone number follows 'number')
+    a = next((i for i, t in enumerate(low) if t in _ADDRESS_LABELS), None)
+    if a is not None:
+        used.add(a)
+        stop = next((j for j in range(a + 1, n)
+                     if j in used or low[j] in _OPENING_LABELS | _LIMIT_LABELS | _NAME_LABELS
+                     or (low[j] in _PHONE_WORDS and at(j + 1) in _SKIP_WORDS)), n)
+        span = _trim_address(list(range(a + 1, stop)), low, raw)
+        # "pata Main Bazar 1500 udhaar": an amount said just before the label with none after it is the udhaar
+        if (span and stop < n and low[stop] in _OPENING_LABELS | _LIMIT_LABELS and span[-1] in run_start
+                and not any(stop < s <= stop + 3 for _, s, _ in runs)):
+            span = _trim_address([i for i in span if i < run_start[span[-1]]], low, raw)
+        used.update(span)
+        if span:
+            plain = all(low[i] in _SKIP_WORDS | _ADDRESS_EDGE for i in span)
+            out["address"] = "" if plain else prepped[found[span[0]].start():found[span[-1]].end()]
+    # Old udhaar and limit: each amount goes to the nearest label (a label before it first, then the limit)
+    labels = [(i, "credit_limit" if t in _LIMIT_LABELS else "opening_balance") for i, t in enumerate(low)
+              if t in _LIMIT_LABELS | _OPENING_LABELS and i not in used]
+    free = [(v, s, e) for v, s, e in runs if not used & set(range(s, e + 1))]
+    pairs = sorted((s - i if i < s else i - e, i > e, field != "credit_limit", r, k)
+                   for r, (v, s, e) in enumerate(free) for k, (i, field) in enumerate(labels)
+                   if (i < s and s - i <= 3) or (i > e and i - e <= 3))
+    taken_runs: Set[int] = set()
+    taken_labels: Set[int] = set()
+    for _, _, _, r, k in pairs:
+        field = labels[k][1]
+        if r in taken_runs or k in taken_labels or out[field] is not None:
+            continue
+        v, s, e = free[r]
+        out[field] = float(v)
+        taken_runs.add(r)
+        taken_labels.add(k)
+        used.update(range(s, e + 1))
+    for k, (i, field) in enumerate(labels):
+        after = low[i + 1:i + 3]
+        if k not in taken_labels and out[field] is None and (
+                set(after) & _SKIP_WORDS or (field == "credit_limit" and set(after) & _LIMIT_OFF)):
+            out[field] = 0.0
+            used.update(j for j in range(i + 1, min(n, i + 3)) if low[j] in _SKIP_WORDS | _LIMIT_OFF)
+        used.add(i)
+    # Name: after 'naam' / 'named' when said there, otherwise the words left over
+    named = next((i for i, t in enumerate(low) if t in _NAME_LABELS), None)
+    name = ""
+    if named is not None:
+        after_label = []
+        for j in range(named + 1, n):
+            if j in used:
+                break
+            after_label.append(j)
+        name = _name_from_tokens([raw[j] for j in after_label if low[j] not in _NOT_A_NAME])
+    if len(name) < 2:
+        name = _name_from_tokens([raw[j] for j in range(n) if j not in used and low[j] not in _NOT_A_NAME])
+    out["name"] = name
+    return out
+
+
+def _phone_owner(phone: str, customers: List[Dict[str, Any]], skip_id: Optional[str] = None) -> Optional[str]:
+    """Another customer who already has this phone number."""
+    if not phone:
+        return None
+    return next((c["name"] for c in customers
+                 if c.get("id") != skip_id and _phone_digits(str(c.get("phone") or "")) == phone), None)
 
 
 # ---------------------------------------------------------------------------
@@ -1129,6 +1319,7 @@ class _Cmd:
         self.execute = execute
         self.client_id = f"voice_{action_id}" if action_id else None
         self.expected_plan = expected_plan
+        self.can_answer: Set[str] = set()  # follow-up questions the app can answer (context["can_answer"])
         self.products: List[Dict[str, Any]] = []
         self.customers: List[Dict[str, Any]] = []
         self.employees: List[Dict[str, Any]] = []
@@ -1156,12 +1347,17 @@ class _Cmd:
         return out
 
     def unknown_name(self) -> Optional[str]:
-        """A word that sounds like a name ('Sajid ka balance', 'Surf ka rate') when nothing matched.
-        Never a known customer's or employee's name ('Ali ka 500 udhaar' with no product is not "'Ali' not found")."""
+        """A word that sounds like a name ('Sajid ka balance', "Sajid's balance", 'balance of Sajid', 'Surf ka rate')
+        when nothing matched. Never a known customer's or employee's name ('Ali ka 500 udhaar' with no product is not
+        "'Ali' not found")."""
         known = self._people_words()
-        for i, t in enumerate(self.tokens[:-1]):
-            if (self.tokens[i + 1] in _WORTH and t.isalpha() and t not in _GENERAL and t not in _NUMBER_WORDS
-                    and t not in _UNIT_OF and t not in _MONEY and t not in _FILLER_WORDS and _canon(t) not in known):
+        toks = self.tokens
+        for i, t in enumerate(toks):
+            nxt = toks[i + 1] if i + 1 < len(toks) else ""
+            owner = (nxt in _WORTH or (nxt in _APOSTROPHES and toks[i + 2:i + 3] == ["s"])
+                     or (i >= 2 and toks[i - 1] == "of" and toks[i - 2] in _ASKED_OF))
+            if (owner and t.isalpha() and t not in _GENERAL and t not in _NUMBER_WORDS and t not in _UNIT_OF
+                    and t not in _MONEY and t not in _FILLER_WORDS and t not in _EN_DETERMINERS and _canon(t) not in known):
                 return self.raw_tokens[i]
         return None
 
@@ -1297,6 +1493,9 @@ async def _call_customer(cmd: _Cmd) -> Dict[str, Any]:
 
 _WEEK_WORDS = set("hafte hafta week ہفتے ہفتہ".split())
 _PHONE_WORDS = set("number nambar numbr nmbr phone fone mobile mobail contact نمبر فون موبائل".split())
+_APOSTROPHES = {"'", "\u2019", "\u2018", "`"}  # "Sajid's", also with the curly apostrophe phone keyboards type
+_ASKED_OF = _BALANCE_WORDS | _KHATA_WORDS | _PHONE_WORDS | {"amount"}  # "balance of Sajid", "number of Sajid"
+_EN_DETERMINERS = set("the a an my our your his her their this that these those every each everyone everybody".split())
 _YEAR_WORDS = set("saal sal year سال".split())
 _DAY_WORDS = set("din dino dinon day days دن".split())
 _AGO_WORDS = set("pehle pehlay pahle pehley qabl ago پہلے قبل".split())
@@ -1567,7 +1766,7 @@ async def _record_payment(cmd: _Cmd) -> Dict[str, Any]:
         return _result(intent, f"⚠️ کھاتے میں سے رقم معاف کرنا آواز سے درج نہیں ہوتا۔ اگر {who} نے پیسے دیے ہیں تو بولیں "
                                f"'{who} ne {pay} diye'۔ (Writing off part of a khata is not recorded by voice. If {who} "
                                f"paid, say '{who} ne {pay} diye'.)", dict(entities, written_off=off))
-    if cmd.words & _TO_WORDS and not _from_person(cmd.tokens):
+    if (cmd.words & _TO_WORDS or (c and _shop_paid(cmd.tokens, c))) and not _from_person(cmd.tokens):
         return _paid_out(intent, cmd, name if c else (cmd.named_buyer() or name), amount, entities)
     if cmd.words & {"udhaar", "udhar", "ادھار"} and not repaying:
         return _result(intent, "⚠️ یہ ادھار لگتا ہے، وصولی نہیں۔ ادھار سیل کے لیے پروڈکٹ اور مقدار بولیں۔ "
@@ -1651,6 +1850,15 @@ async def _check_balance(cmd: _Cmd) -> Dict[str, Any]:
         else:
             reply = f"سپلائر {s['name']} کا کوئی بقایا نہیں۔ (Nothing is owed to supplier {s['name']}.)"
         return _result(intent, reply, {"supplier": s["name"], "balance_owed": owed})
+    if _asks_what_shop_owes(cmd):  # "mujhe kitna dena hai", "how much do I owe": the suppliers, not the customers
+        owed = sorted(((s["name"], float(s.get("balance_owed") or 0)) for s in cmd.suppliers), key=lambda x: -x[1])
+        total_owed = sum(max(0.0, o) for _, o in owed)
+        reply, english = f"تمام سپلائرز کو کل {_rs(total_owed)} دینے ہیں۔", f"You owe your suppliers {_rs(total_owed)} in all"
+        top = [(n, o) for n, o in owed if o >= 0.5][:3]
+        if top:
+            reply += " سب سے زیادہ: " + "، ".join(f"{n} {_rs(o)}" for n, o in top) + "۔"
+            english += ". Most: " + ", ".join(f"{n} {_rs(o)}" for n, o in top)
+        return _result(intent, f"{reply} ({english}.)", {"total_owed_to_suppliers": total_owed})
     unknown = cmd.unknown_name()
     if unknown:
         return _result(intent, f"⚠️ '{unknown}' نام کا کوئی کسٹمر نہیں ملا۔ (No customer called '{unknown}'.)",
@@ -1660,34 +1868,117 @@ async def _check_balance(cmd: _Cmd) -> Dict[str, Any]:
     total = sum(max(0.0, float(c.get("balance_due", 0.0) or 0)) for c in cmd.customers)
     advance = sum(max(0.0, -float(c.get("balance_due", 0.0) or 0)) for c in cmd.customers)
     reply = f"تمام کسٹمرز کا مجموعی بقایہ Rs. {total:.0f} ہے۔"
+    english = f"All customers together owe Rs. {total:.0f}"
     if advance > 0:
         reply += f" (ایڈوانس جمع: Rs. {advance:.0f})"
-    return _result(intent, reply, {"total_pending": total, "total_advance": advance})
+        english += f"; advances held: Rs. {advance:.0f}"
+    owing = sorted(((c["name"], float(c.get("balance_due", 0) or 0)) for c in cmd.customers), key=lambda x: -x[1])
+    top = [(n, b) for n, b in owing if b >= 0.5][:3]  # "who owes me money": the biggest khatas
+    if top:
+        reply += " سب سے زیادہ: " + "، ".join(f"{n} {_rs(b)}" for n, b in top) + "۔"
+        english += ". Most: " + ", ".join(f"{n} {_rs(b)}" for n, b in top)
+    return _result(intent, f"{reply} ({english}.)", {"total_pending": total, "total_advance": advance})
 
 
 async def _add_customer(cmd: _Cmd) -> Dict[str, Any]:
     intent = "add_customer"
     from app.models.schemas import CustomerCreate
     from app.services.customer_service import create_customer
-    phone = next(iter(sorted(cmd.phones)), "")
-    name = _name_from_command(cmd.text)
-    entities = {"name": name, "phone": phone}
+    said = _customer_details(cmd.text)
+    name = said["name"]
+    saved = {"name": name, "phone": said["phone"] or "", "address": said["address"] or "",
+             "opening_balance": said["opening_balance"] or 0.0, "credit_limit": said["credit_limit"] or 0.0,
+             "type": said["type"] or "regular"}
+    entities = dict(saved)
     if len(name) < 2:
         return _result(intent, "نئے کسٹمر کا نام کیا ہے؟ (What is the customer's name?)", entities, follow_up_prompt="ASK_NAME")
     if any((c.get("name") or "").strip().lower() == name.lower() for c in cmd.customers):
         return _result(intent, f"⚠️ '{name}' نام کا کسٹمر پہلے سے موجود ہے۔ (A customer called '{name}' already exists.)", entities)
-    label = phone or "نمبر نہیں"
-    confirm = f"نیا کسٹمر '{name}' (فون: {label}) شامل کریں؟"
+    opening, limit = saved["opening_balance"], saved["credit_limit"]
+    for amount in (opening, limit):
+        if amount > MAX_VOICE_AMOUNT:
+            return _too_large(intent, amount, entities)
+    skip = "نہ ہو تو 'نہیں' کہیں۔"
+    questions = (  # one at a time, only for a detail neither said nor skipped (limit and category are never asked)
+        ("ASK_PHONE", "phone", f"{name} کا فون نمبر کیا ہے؟ {skip} (What is {name}'s phone number? Say 'nahi' if there is none.)"),
+        ("ASK_ADDRESS", "address", f"{name} کا پتہ کیا ہے؟ {skip} (What is {name}'s address? Say 'nahi' to skip it.)"),
+        ("ASK_OPENING_BALANCE", "opening_balance",
+         f"کیا {name} کا پہلے سے ادھار ہے؟ کتنا؟ {skip} (Does {name} already owe you money? How much? Say 'nahi' if not.)"),
+    )
+    for kind, detail, question in questions:
+        if said[detail] is None and kind in cmd.can_answer:
+            return _result(intent, question, entities, follow_up_prompt=kind)
+    label = saved["phone"] or "نمبر نہیں"
+    confirm = (f"نیا کسٹمر '{name}' شامل کریں؟ فون: {label} · پتہ: {saved['address'] or 'نہیں'} · "
+               f"پرانا ادھار: {_rs(opening) if opening else 'نہیں'} · "
+               f"ادھار کی حد: {_rs(limit) if limit else 'کوئی حد نہیں'} · قسم: {_KIND_LABEL[saved['type']]}")
     like = [c["name"] for _, c in _person_scores({_canon(t) for t in _tokens(_prep(name))}, set(), cmd.customers)]
     if like:  # "naya customer Raza" when "Ali Raza" is already there: maybe the same person
         names = ", ".join(like[:3])
         confirm += f" ⚠️ ملتے جلتے نام پہلے سے موجود ہیں: {names}۔ (Similar customers already exist: {names}.)"
-    plan = {"name": name, "phone": phone}
+    other = _phone_owner(saved["phone"], cmd.customers)
+    if other:
+        confirm += f" ⚠️ یہ نمبر پہلے سے '{other}' کا ہے۔ (This number is already saved for {other}.)"
+    plan = dict(saved)
 
     async def write():
-        new = await create_customer(CustomerCreate(name=name, phone=phone, address="", type="regular", opening_balance=0.0))
-        return (f"✅ نیا کسٹمر '{name}' (فون: {label}) کامیابی سے شامل ہو گیا۔",
-                {"customer_id": new["id"], "name": name, "phone": phone})
+        new = await create_customer(CustomerCreate(**saved))
+        return (f"✅ نیا کسٹمر '{name}' (فون: {label}) کامیابی سے شامل ہو گیا۔", {"customer_id": new["id"], **saved})
+
+    return await _finish(cmd, intent, entities, confirm, plan, write)
+
+
+_DETAIL_LABEL = {"phone": "نمبر", "address": "پتہ", "credit_limit": "ادھار کی حد", "type": "قسم"}
+
+
+def _detail_shown(field: str, value: Any) -> str:
+    if field == "credit_limit":
+        return _rs(value) if value else "کوئی حد نہیں"
+    if field == "type":
+        return _KIND_LABEL.get(value, str(value))
+    return str(value or "") or "نہیں"
+
+
+async def _update_customer(cmd: _Cmd) -> Dict[str, Any]:
+    """A known customer's phone, address, credit limit or category, changed after a yes (the owner's request, 8 Dec
+    2026). The old udhaar is never changed this way: a balance moves only through sales and payments."""
+    intent = "update_customer"
+    from app.models.schemas import CustomerUpdate
+    from app.services.customer_service import update_customer
+    said = _customer_details(cmd.text)
+    c, options = _match_person({_canon(t) for t in _tokens(_prep(said["name"]))}, set(), cmd.customers)
+    if options:
+        return _ask_which(intent, options)
+    if not c:
+        return _result(intent, "❓ کس کسٹمر کی تفصیل بدلنی ہے؟ پورا نام بولیں۔ (Which customer? Please say the full name.)")
+    name = c["name"]
+    old = {"phone": _phone_digits(str(c.get("phone") or "")) or str(c.get("phone") or ""),
+           "address": str(c.get("address") or ""), "credit_limit": float(c.get("credit_limit") or 0.0),
+           "type": c.get("type") or "regular"}
+    new = {"phone": said["phone"] or None, "address": said["address"] or None, "credit_limit": said["credit_limit"],
+           "type": said["type"]}
+    changes = {f: v for f, v in new.items() if v is not None
+               and (v.strip().lower() != old[f].strip().lower() if f == "address" else v != old[f])}
+    entities = {"customer_id": c["id"], "person": name, **changes}
+    if not changes:
+        shown = " · ".join(f"{_DETAIL_LABEL[f]}: {_detail_shown(f, v)}" for f, v in new.items() if v is not None)
+        return _result(intent, f"ℹ️ {name} کی یہ تفصیل پہلے سے یہی ہے ({shown})، کچھ نہیں بدلا۔ "
+                               f"({name} already has these details; nothing was changed.)", entities)
+    if changes.get("credit_limit", 0.0) > MAX_VOICE_AMOUNT:
+        return _too_large(intent, changes["credit_limit"], entities)
+    confirm = f"{name} کی تفصیل بدلیں؟ " + " · ".join(
+        f"{_DETAIL_LABEL[f]}: {_detail_shown(f, old[f])} → {_detail_shown(f, v)}" for f, v in changes.items())
+    other = _phone_owner(changes.get("phone", ""), cmd.customers, skip_id=c["id"])
+    if other:
+        confirm += f" ⚠️ یہ نمبر پہلے سے '{other}' کا ہے۔ (This number is already saved for {other}.)"
+    if said["opening_balance"] is not None:
+        confirm += (" ⚠️ پرانا ادھار آواز سے نہیں بدلتا، وہ صرف بِکری اور وصولی سے بدلتا ہے۔ "
+                    "(The old udhaar is not changed by voice; it moves only with sales and payments.)")
+    plan = {"customer_id": c["id"], **changes}
+
+    async def write():
+        await update_customer(c["id"], CustomerUpdate(**changes))
+        return f"✅ {name} کی تفصیل بدل دی گئی۔ ({name}'s details were updated.)", {**entities}
 
     return await _finish(cmd, intent, entities, confirm, plan, write)
 
@@ -2250,6 +2541,29 @@ def _paid_before_name(tokens: List[str], record: Dict[str, Any]) -> bool:
     return bool(said and paid and paid[0] < said[0])
 
 
+def _shop_paid(tokens: List[str], record: Dict[str, Any]) -> bool:
+    """'paid Ali 500', 'paid 500 to Ali', 'gave 500 to Ali Raza': the shop paid them. '500 paid by Ali' is money in."""
+    name = set(_name_tokens(record.get("name") or ""))
+    said = [i for i, t in enumerate(tokens) if _canon(t) in name]
+    if not said:
+        return False
+    before = tokens[said[0] - 1] if said[0] else ""
+    return before not in ("by", "from") and (before == "to" or _paid_before_name(tokens, record))
+
+
+def _named_before_paid(tokens: List[str], record: Dict[str, Any]) -> bool:
+    """'Noor paid 200 today': they paid the shop (the name comes before 'paid'). In 'paid Noor 200' the shop paid them."""
+    name = set(_name_tokens(record.get("name") or ""))
+    said = [i for i, t in enumerate(tokens) if _canon(t) in name]
+    paid = [i for i, t in enumerate(tokens) if t in ("paid", "pays")]
+    return bool(said and paid and said[0] < paid[0])
+
+
+def _asks_what_shop_owes(cmd: _Cmd) -> bool:
+    """'suppliers ka balance', 'mujhe kitna dena hai', 'how much do I owe': what the shop owes, not what it is owed."""
+    return bool(cmd.words & _SUPPLIER_WORDS) or bool(cmd.words & _WE_OWE and cmd.words & _OWE_WORDS)
+
+
 def _pays_whole_khata(cmd: _Cmd) -> bool:
     """'Ali ne poora hisaab chuka diya': the whole balance paid, with no amount said."""
     return (cmd.amount <= 0 and _from_person(cmd.tokens) and cmd.says(_FULL_WORDS)
@@ -2457,6 +2771,7 @@ _HANDLERS: Dict[str, Callable[[_Cmd], Awaitable[Dict[str, Any]]]] = {
     "whatsapp_reminder": _whatsapp_reminder, "call_customer": _call_customer, "run_report": _run_report,
     "supplier_payment": _supplier_payment, "add_expense": _add_expense, "calculate_change": _calculate_change,
     "record_payment": _record_payment, "check_balance": _check_balance, "add_customer": _add_customer,
+    "update_customer": _update_customer,
     "add_product": _add_product, "restock_list": _restock_list, "check_price": _check_price,
     "add_stock": _add_stock, "check_stock": _check_stock, "mark_attendance": _mark_attendance,
     "pay_salary": _pay_salary, "create_order": _create_order, "generate_bill": _generate_bill,
@@ -2487,17 +2802,23 @@ _BLOCK_REPLIES = {
 }
 
 
+# An English question starts with one of these, or says 'how much' / 'how many' ("did Ali pay 500"). Not 'do',
+# 'is' or 'are': in Roman Urdu they are 'give' / 'two', 'this' and 'hey' ("do kilo cheeni do", "is mahine ka kharcha").
+_EN_QUESTION_START = set("what whats how which who whose when why does did has".split())
+
+
 def _blocked(tokens: List[str]) -> Optional[str]:
     """Why a money or stock command must not be recorded: a 'not', a question, a request ('maange') or a
     promise or condition ('dega', 'agar')."""
     words = set(tokens)
     if words & _NEGATION:
         return "not"
-    if words & _QUESTION or (tokens and tokens[0] == "کیا"):
+    pairs = set(zip(tokens, tokens[1:]))
+    if (words & _QUESTION or (tokens and tokens[0] in _EN_QUESTION_START | {"کیا"})
+            or pairs & {("how", "much"), ("how", "many")}):
         return "question"
     if words & _REQUEST_WORDS:
         return "request"
-    pairs = set(zip(tokens, tokens[1:]))
     if words & _FUTURE or words & _CONDITIONAL or any(
             (a in ("dena", "deni", "dene", "دینا", "دینی", "دینے") and b in ("hai", "hain", "he", "ہے", "ہیں"))
             or (a in ("dene", "دینے") and b in ("wala", "wali", "wale", "والا", "والی", "والے"))
@@ -2529,6 +2850,11 @@ _PRICE_WORDS = set("rate price qeemat keemat qimat ریٹ قیمت".split())
 _SELL_WORDS = set("becho bech bechna bechdo sell give dena dijiye dijie دینا دیجیے بیچو بیچ".split())
 _OWE_WORDS = set("dena dene deni dain owe owes owed due دینا دینے دینی".split())
 _ME_WORDS = set("mujhe mujhay mujhko mujhay hamein humein hamain مجھے ہمیں".split())
+_ASK_WORDS = set("what whats how tell show who kaun kon kis کون کس".split())  # "what does Ali owe", "kis ka udhaar"
+_UDHAAR = {"udhaar", "udhar", "ادھار"}
+_SUPPLIER_WORDS = set("supplier suppliers dealer dealers wholesaler wholesalers company companies سپلائر سپلائرز ڈیلر "
+                      "کمپنی".split())
+_WE_OWE = set("i we mujhe mujhay humein hamein hum maine humne میں مجھے ہمیں ہم".split())  # what the shop owes
 
 
 def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tuple[str, bool]:
@@ -2543,7 +2869,14 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
     emp, emp_options = _match_person(cmd.name_words, set(), cmd.employees)
     gone, _ = _match_person(cmd.name_words, set(), cmd.inactive_employees)
     staff_named = bool(emp or emp_options or gone)
+    asks = cmd.says(_QUESTION | _SHOW_WORDS | _ASK_WORDS)
 
+    # A known customer's phone, address, limit or category with its new value ("Ali ka number 0300... likh do").
+    if _changes_a_customer(cmd, bool(li.lines)):
+        return "update_customer", False
+    # A new customer, whose details can sound like a sale or a payment ("naya customer Usman pehle ka udhaar 1500").
+    if not li.lines and not cmd.says(_GAVE_WORDS | _QUESTION) and _says_new_customer(cmd.tokens, named_customer):
+        return "add_customer", False
     # The whole khata paid ("Ali ne poora hisaab chuka diya") or part of it let go ("Ali ka 200 maaf kar do"):
     # the payment handler proposes the balance, or explains that a khata is not lowered without money.
     if (named_customer and not li.lines and predicted in ("unknown", "check_balance", "record_payment", "create_order")
@@ -2555,10 +2888,24 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
             and not from_person and words & (_GIVE_WORDS | _GAVE_WORDS | {"di", "دی"})
             and words & (_CREDIT_WORDS | _GOODS_WORDS)):
         return "create_order", False
-    # How much a known customer or supplier owes, asked when the model is unsure: "Hamza Traders ka kitna dena hai".
-    if (predicted == "unknown" and not li.lines and cmd.amount <= 0 and cmd.says(_QUESTION)
+    # What the shop owes its suppliers, with none named: "mujhe kitna dena hai", "how much do I owe",
+    # "sab suppliers ka balance". Answered with the total owed (never what the customers owe the shop).
+    if (predicted in ("unknown", "check_balance", "supplier_payment", "add_customer") and not li.lines
+            and cmd.amount <= 0 and not named_customer and not cmd.supplier and not cmd.supplier_options
+            and _asks_what_shop_owes(cmd) and (asks or words & _BALANCE_WORDS)):
+        return "check_balance", False
+    # How much a known customer or supplier owes, asked when the model is unsure or took it for a price:
+    # "Hamza Traders ka kitna dena hai", "what does Ali owe", "what is noors balance".
+    if (predicted in ("unknown", "check_price") and not li.lines and cmd.amount <= 0 and asks
             and words & (_KHATA_WORDS | _BALANCE_WORDS | _OWE_WORDS)
             and (named_customer or cmd.supplier or cmd.supplier_options)):
+        return "check_balance", False
+    # The khatas asked about with no one known named: "what is the total udhaar", "market mein kitna udhaar hai",
+    # "what is sajid's balance". The balance handler gives everyone's total or says the name was not found.
+    if (predicted == "unknown" and not li.lines and cmd.amount <= 0 and asks and not staff_named
+            and words & (_BALANCE_WORDS | _UDHAAR | {"owe", "owes", "owed"})
+            and not words & (_STOCK_NOUNS | _SALARY_WORDS | _ADVANCE_WORDS | _EXPENSE_WORDS | _WE_OWE)
+            and not _report_period(cmd.tokens)):
         return "check_balance", False
     # Someone's phone number, asked when the model is unsure: "Ali ka number kya hai", "Hamza Traders ka number".
     if (predicted in ("unknown", "check_balance") and not li.lines and cmd.amount <= 0 and not cmd.phones
@@ -2574,6 +2921,17 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
         return "check_balance", False
     if predicted == "add_customer" and named_customer and not cmd.says(_NEW_WORDS):
         return "check_balance", False
+    # "total balance of all customers", "how much do all customers owe": the khatas asked about, not a new customer.
+    if (predicted == "add_customer" and not cmd.says(_NEW_WORDS) and not cmd.phones and cmd.amount <= 0
+            and words & (_BALANCE_WORDS | _OWE_WORDS | _UDHAAR)):
+        return "check_balance", False
+    # "noor paid 200 today": a customer named before 'paid' paid the shop; never a shop expense. Not when the
+    # name fits a member of staff as well ("Bilal paid 200" with Bilal Ahmed and Bilal Cashier).
+    if (predicted in ("add_expense", "unknown") and cmd.customer and not category and cmd.amount > 0 and not li.lines
+            and not words & _TO_WORDS and _named_before_paid(cmd.tokens, cmd.customer)
+            and _top_score(cmd.name_words, cmd.phones, cmd.customers)
+            > _top_score(cmd.name_words, set(), cmd.employees + cmd.inactive_employees)):
+        return "record_payment", False
     # Change to give back: "customer ne 5000 diye bill 3200 hai", "500 ka note 230 ka saman".
     if (predicted in ("unknown", "add_customer", "record_payment", "create_order") and not named_customer
             and not category and not li.lines and words & (_NOTE_WORDS | _BILL_WORDS)
@@ -2600,6 +2958,9 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
     if (attends and not li.lines and cmd.amount <= 0 and predicted in ("unknown", "add_stock", "create_order", "record_payment")
             and (staff_named or (cmd.role == "employee" and cmd.says(_SELF_WORDS)))):
         return "mark_attendance", False
+    # "Bilal paid 200 today": an amount paid is a payment, never attendance.
+    if predicted == "mark_attendance" and cmd.amount > 0 and cmd.says(_PAY_WORDS | _GAVE_WORDS | _REPAY_WORDS):
+        return "record_payment", False
     # Money that came from a customer: "Ali ka 500 aa gaya", "Ali ki payment aa gayi 500".
     if (predicted == "unknown" and cmd.customer and cmd.amount > 0 and _is_arrival(cmd.tokens) and not li.lines
             and not words & _TO_WORDS):
@@ -2652,6 +3013,12 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
     if (predicted in ("create_order", "unknown") and li.spoken() and cmd.says(_LOSS_WORDS) and not named_customer
             and not _says_give(cmd.tokens) and cmd.amount <= 0):
         return "add_stock", False
+    # A utility, rent or running cost with its amount ("paani ka bill 900") is an expense, never a bill to print.
+    if predicted == "generate_bill" and category and cmd.amount >= 10 and not named_customer and not li.lines:
+        return "add_expense", False
+    # Goods coming back ("2 kilo cheeni wapas aayi") are a return: the sale handler says where returns go.
+    if predicted in ("add_stock", "unknown") and li.spoken() and cmd.says(_RETURN_WORDS) and not named_customer:
+        return "create_order", False
     if predicted != "unknown":
         return predicted, low_confidence
 
@@ -2660,7 +3027,8 @@ def _route(cmd: _Cmd, predicted: str, low_confidence: bool, raw_text: str) -> Tu
     if category and cmd.amount >= 10 and not (li.lines and unit_said):  # "bijli ka bill 2000", "chai 200"
         return "add_expense", False
     if li.spoken():
-        if _lowers_stock(cmd.tokens) or (_is_arrival(cmd.tokens) and not _took_away(cmd.tokens)):
+        if ((_lowers_stock(cmd.tokens) and not _says_give(cmd.tokens))  # "2 ande do, purane toot gaye the" is a sale
+                or (_is_arrival(cmd.tokens) and not _took_away(cmd.tokens))):
             return "add_stock", False  # "2 bori atta aayi hai"; "5 kilo cheeni kharab ho gayi" is explained there
         if cmd.says(_QUESTION) or cmd.says(_PRICE_WORDS):  # "2 kilo cheeni kitne ki hai"
             return "check_price", False
@@ -2716,6 +3084,9 @@ async def classify_and_execute_intent(
     VoiceActionChanged when the command no longer gives that plan."""
     raw_text = _apply_context(_clean_text(text), context)
     cmd = _Cmd(raw_text, user, execute, action_id, expected_plan)
+    can_answer = (context or {}).get("can_answer")
+    if isinstance(can_answer, list):  # sent by the app from build 7; older apps get no detail questions
+        cmd.can_answer = {kind for kind in can_answer if isinstance(kind, str)}
 
     predicted, confidence = predict_intent(_expand_digit_multipliers(raw_text))
     low_confidence = confidence < CONFIDENCE_THRESHOLD
@@ -2730,6 +3101,7 @@ async def classify_and_execute_intent(
     cmd.employees = [e for e in staff if e.get("active", True)]
     cmd.inactive_employees = [e for e in staff if not e.get("active", True)]
     cmd.suppliers = await get_suppliers()
+    cmd.name_words |= _possessive_names(cmd.name_words, cmd.customers + staff + cmd.suppliers)
     cmd.customer, cmd.customer_options = _match_person(cmd.name_words, cmd.phones, cmd.customers)
     cmd.supplier, cmd.supplier_options = _match_person(cmd.name_words, cmd.phones, cmd.suppliers)
     predicted, low_confidence = _route(cmd, predicted, low_confidence, raw_text)

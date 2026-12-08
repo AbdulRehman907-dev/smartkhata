@@ -5,6 +5,7 @@ import '../core/constants.dart';
 import '../models/product.dart';
 import '../core/database_helper.dart';
 import '../core/stock_rules.dart';
+import '../core/stock_math.dart';
 
 class InventoryScreen extends StatefulWidget {
   final int initialFilterIndex;
@@ -421,7 +422,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
+      // Scrolls on a short phone: the options need about 780 px of screen height and were cut off below that
+      builder: (ctx) => SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -574,106 +576,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   // ── Quick Stock Adjustment ─────────────────────────────────────────────────
   void _showStockAdjustmentDialog(Product product) {
-    final qtyController = TextEditingController();
-    String adjustmentType = 'add'; // add or deduct
-
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            backgroundColor: AppConstants.surfaceWhite,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text(
-              'Adjust Stock: ${product.name}',
-              style: GoogleFonts.instrumentSerif(color: AppConstants.charcoal, fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Current Stock: ${product.currentStock} ${product.unit}',
-                  style: GoogleFonts.inter(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ChoiceChip(
-                        label: Text('➕ Add Stock', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-                        selected: adjustmentType == 'add',
-                        selectedColor: AppConstants.softGreenChip,
-                        onSelected: (selected) {
-                          if (selected) setDialogState(() => adjustmentType = 'add');
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ChoiceChip(
-                        label: Text('➖ Deduct / Wastage', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-                        selected: adjustmentType == 'deduct',
-                        selectedColor: AppConstants.softRedChip,
-                        onSelected: (selected) {
-                          if (selected) setDialogState(() => adjustmentType = 'deduct');
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: qtyController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  style: GoogleFonts.inter(color: AppConstants.charcoal, fontSize: 16, fontWeight: FontWeight.bold),
-                  decoration: InputDecoration(
-                    labelText: adjustmentType == 'add' ? 'Quantity to Add (${product.unit})' : 'Quantity to Deduct (${product.unit})',
-                    hintText: 'e.g. 10',
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text('CANCEL', style: GoogleFonts.inter(color: AppConstants.textMuted, fontWeight: FontWeight.w600)),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  final rawVal = double.tryParse(qtyController.text.trim());
-                  if (rawVal == null || rawVal <= 0) return;
-                  final change = adjustmentType == 'add' ? rawVal : -rawVal;
-                  try {
-                    final client = ApiClient();
-                    await client.post('/products/adjust-stock', {
-                      'product_id': product.id,
-                      'quantity_change': change,
-                      'reason': adjustmentType == 'add' ? 'purchase_restock' : 'wastage_correction',
-                    });
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    _fetchProducts();
-                    if (mounted) {
-                      ScaffoldMessenger.of(this.context).showSnackBar(
-                        SnackBar(content: Text('✅ Stock updated for ${product.name}'), backgroundColor: AppConstants.deepEmerald),
-                      );
-                    }
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text(e.toString()), backgroundColor: AppConstants.alertRed),
-                      );
-                    }
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppConstants.deepEmerald,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                child: Text('SAVE ADJUSTMENT', style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600)),
-              ),
-            ],
-          );
+      builder: (ctx) => _StockAdjustmentDialog(
+        product: product,
+        onSaved: (message) {
+          _fetchProducts();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(message), backgroundColor: AppConstants.deepEmerald),
+            );
+          }
         },
       ),
     );
@@ -748,11 +661,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ),
             tooltip: 'Filter Category',
             onPressed: _showCategoryFilterDialog,
-          ),
-          IconButton(
-            icon: const Icon(Icons.add, color: AppConstants.deepEmerald, size: 28),
-            tooltip: 'Add Product',
-            onPressed: () => _showAddEditProductDialog(),
           ),
         ],
       ),
@@ -980,22 +888,274 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Widget _buildSummaryStat(String value, String label, {bool isAlert = false}) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: GoogleFonts.instrumentSerif(
-            color: isAlert ? AppConstants.alertRed : AppConstants.charcoal,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
+    // Shrinks to fit: on a 360 px phone, or with a large phone font, the three figures were wider than the banner
+    return Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: GoogleFonts.instrumentSerif(
+                color: isAlert ? AppConstants.alertRed : AppConstants.charcoal,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                color: AppConstants.textMuted,
+                fontSize: 11,
+              ),
+            ),
+          ],
         ),
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            color: AppConstants.textMuted,
-            fontSize: 11,
+      ),
+    );
+  }
+}
+
+/// Inventory → a product → Adjust Stock. A widget of its own, so its text boxes are freed when it closes.
+class _StockAdjustmentDialog extends StatefulWidget {
+  const _StockAdjustmentDialog({required this.product, required this.onSaved});
+
+  final Product product;
+
+  /// Runs after a save, with the message for the screen.
+  final void Function(String message) onSaved;
+
+  @override
+  State<_StockAdjustmentDialog> createState() => _StockAdjustmentDialogState();
+}
+
+class _StockAdjustmentDialogState extends State<_StockAdjustmentDialog> {
+  static const _paidFromOptions = {
+    'cash': 'Cash',
+    'jazzcash': 'JazzCash',
+    'easypaisa': 'Easypaisa',
+    'nayapay': 'NayaPay',
+    'bank': 'Bank',
+    'not_paid': 'Not paid yet',
+  };
+  static const _badPrice = 'Enter a number, e.g. 95';
+
+  final _qtyController = TextEditingController();
+  late final TextEditingController _buyController;
+  late final TextEditingController _sellController;
+  String _adjustmentType = 'add'; // add or deduct
+  String _paidFrom = 'cash';
+
+  @override
+  void initState() {
+    super.initState();
+    // Start at the current prices: the owner changes them only when the new stock cost something else
+    _buyController = TextEditingController(text: _plainNumber(widget.product.buyingPrice));
+    _sellController = TextEditingController(text: _plainNumber(widget.product.sellingPrice));
+  }
+
+  @override
+  void dispose() {
+    _qtyController.dispose();
+    _buyController.dispose();
+    _sellController.dispose();
+    super.dispose();
+  }
+
+  /// A price as typed: null for an empty box, NaN for anything that is not a number of 0 or more.
+  static double? _typedPrice(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return null;
+    final v = double.tryParse(t);
+    return (v == null || v < 0) ? double.nan : v;
+  }
+
+  static String _plainNumber(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  /// What Add Stock will save, by the server's rule: the new average buying price and the profit per unit.
+  List<Widget> _stockPreview(Product product, double qty, double? buy, double? sell) {
+    final average = buy == null
+        ? product.buyingPrice
+        : averageBuyingPrice(
+            oldStock: product.currentStock, oldPrice: product.buyingPrice, addedQty: qty, newPrice: buy);
+    final margin = (sell ?? product.sellingPrice) - average;
+    return [
+      const SizedBox(height: 12),
+      Text(
+        buy == null
+            ? 'Buying price stays Rs. ${average.toStringAsFixed(2)}'
+            : 'New average buying price: Rs. ${average.toStringAsFixed(2)} (was Rs. ${product.buyingPrice.toStringAsFixed(2)})',
+        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: AppConstants.charcoal),
+      ),
+      Text(
+        margin >= 0
+            ? 'Profit per ${product.unit}: Rs. ${margin.toStringAsFixed(2)}'
+            : 'Loss per ${product.unit}: Rs. ${(-margin).toStringAsFixed(2)}',
+        style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: margin >= 0 ? AppConstants.deepEmerald : AppConstants.alertRed),
+      ),
+    ];
+  }
+
+  /// Says what was saved, including the money taken from a wallet, which the Cash Book cannot take back.
+  String _stockSavedMessage(Product product, double qty, bool adding, double? buy, String paidFrom) {
+    final saved = '✅ Stock updated for ${product.name}';
+    final paid = qty * (buy ?? product.buyingPrice);
+    if (!adding || paidFrom == 'not_paid' || paid <= 0) return saved;
+    return '$saved. Rs. ${_plainNumber(paid)} paid from ${_paidFromOptions[paidFrom]} is in the Cash Book.';
+  }
+
+  /// One of the two choices. Its label shrinks only when it is wider than the whole dialog (a big font size).
+  Widget _choice(String type, String label, Color selectedColor) => ChoiceChip(
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label, style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+        ),
+        selected: _adjustmentType == type,
+        selectedColor: selectedColor,
+        onSelected: (selected) {
+          if (selected) setState(() => _adjustmentType = type);
+        },
+      );
+
+  Future<void> _save() async {
+    final product = widget.product;
+    // Read the boxes now, not as they were at the last redraw
+    final rawVal = double.tryParse(_qtyController.text.trim());
+    if (rawVal == null || rawVal <= 0) return;
+    final adding = _adjustmentType == 'add';
+    final buy = _typedPrice(_buyController.text);
+    final sell = _typedPrice(_sellController.text);
+    if (adding && ((buy?.isNaN ?? false) || (sell?.isNaN ?? false))) {
+      setState(() {}); // the price box says what is wrong
+      return;
+    }
+    final change = adding ? rawVal : -rawVal;
+    try {
+      final client = ApiClient();
+      await client.post('/products/adjust-stock', {
+        'product_id': product.id,
+        'quantity_change': change,
+        'reason': adding ? 'purchase_restock' : 'wastage_correction',
+        // Only when adding: an emptied price box leaves that price as it is
+        if (adding && buy != null) 'buying_price': buy,
+        if (adding && sell != null) 'selling_price': sell,
+        if (adding) 'paid_from': _paidFrom == 'not_paid' ? null : _paidFrom,
+      });
+      if (mounted) Navigator.pop(context);
+      widget.onSaved(_stockSavedMessage(product, rawVal, adding, buy, _paidFrom));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString()), backgroundColor: AppConstants.alertRed),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    final adding = _adjustmentType == 'add';
+    final qty = double.tryParse(_qtyController.text.trim());
+    final buy = _typedPrice(_buyController.text);
+    final sell = _typedPrice(_sellController.text);
+    final buyBad = buy?.isNaN ?? false;
+    final sellBad = sell?.isNaN ?? false;
+    return AlertDialog(
+      backgroundColor: AppConstants.surfaceWhite,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text(
+        'Adjust Stock: ${product.name}',
+        style: GoogleFonts.instrumentSerif(color: AppConstants.charcoal, fontSize: 22, fontWeight: FontWeight.bold),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Current Stock: ${product.currentStock} ${product.unit}',
+              style: GoogleFonts.inter(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+            const SizedBox(height: 14),
+            // Side by side when both fit, else one under the other: in a row of two halves a 375 px phone cut
+            // the labels short ("Add St", "Deduct /")
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                _choice('add', '➕ Add Stock', AppConstants.softGreenChip),
+                _choice('deduct', '➖ Deduct / Wastage', AppConstants.softRedChip),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _qtyController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: GoogleFonts.inter(color: AppConstants.charcoal, fontSize: 16, fontWeight: FontWeight.bold),
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: adding ? 'Quantity to Add (${product.unit})' : 'Quantity to Deduct (${product.unit})',
+                hintText: 'e.g. 10',
+              ),
+            ),
+            if (adding) ...[
+              // Right under the quantity, so it stays in view while typing, also on a small phone with the
+              // keyboard open: the money it records in the Cash Book cannot be deleted afterwards
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _paidFrom,
+                decoration: const InputDecoration(labelText: 'Paid from'),
+                items: _paidFromOptions.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => setState(() => _paidFrom = v ?? _paidFrom),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _buyController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Buying price per ${product.unit} (Rs.)',
+                  errorText: buyBad ? _badPrice : null,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _sellController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Selling price per ${product.unit} (Rs.)',
+                  errorText: sellBad ? _badPrice : null,
+                ),
+              ),
+              if (qty != null && qty > 0 && !buyBad && !sellBad) ..._stockPreview(product, qty, buy, sell),
+              const SizedBox(height: 10),
+              Text(
+                'Bought from one of your suppliers? Use Suppliers → Delivery, so what you owe them is kept too.',
+                style: GoogleFonts.inter(fontSize: 12, color: AppConstants.textMuted),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('CANCEL', style: GoogleFonts.inter(color: AppConstants.textMuted, fontWeight: FontWeight.w600)),
+        ),
+        ElevatedButton(
+          onPressed: _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppConstants.deepEmerald,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
+          child: Text('SAVE ADJUSTMENT', style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600)),
         ),
       ],
     );

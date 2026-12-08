@@ -53,10 +53,10 @@ async def generate_demand_forecast() -> Dict[str, Any]:
         diff = (now.date() - dt.date()).days
         if 0 <= diff < WINDOW_DAYS:
             idx = WINDOW_DAYS - 1 - diff  # 0 = oldest day, 29 = today
-            for line in lines:
+            for line in lines or []:  # an older record can hold null for its lines or a quantity
                 pid = line.get("product_id")
                 if pid in daily:
-                    daily[pid][idx] += sign * float(line.get("quantity", 0.0))
+                    daily[pid][idx] += sign * float(line.get("quantity") or 0.0)
 
     for o in await db["orders"].find({"created_at": {"$gte": since}}).to_list(20000):
         add(o.get("created_at"), o.get("line_items", []), +1)

@@ -23,6 +23,8 @@ action. Commands below **0.60** confidence are asked to be repeated (SRS FR-05).
 | `train.py` | Trains, calibrates and saves the model used by the backend (`app/ml_models/intent_model.joblib` + `.json` with its metrics) |
 | `cross_validate.py` | Repeats the evaluation over 5 random splits — **the number to report** |
 | `field_phrases.jsonl` | (you create it) real sentences heard from shopkeepers |
+| `fresh_eval.jsonl`, `final_eval.jsonl` | 152 hand-written commands each (8 per intent, all 5 styles), never used for training |
+| `system_eval.py` | Scores the whole voice system (model + rules) on those two sets in a seeded in-memory shop |
 
 ## How the evaluation works
 
@@ -30,10 +32,21 @@ Whole **sentence patterns** are held out for validation and test, so the test
 score shows how the model copes with phrasings it has never seen, not memorised
 ones. Every language style is represented in the test set.
 
-Current results (`data/cross_validation.json`, 5 splits, unseen patterns):
+Current results (8 Dec 2026):
 
-- Accuracy **89.4% ± 1.9%**, macro-F1 **89.0% ± 2.0%** (Urdu script 94.4%)
-- 86.4% of commands are above the 0.60 threshold, and **95.8%** of those are correct
+| Measure | Before | Now |
+|---|---|---|
+| Whole system on `final_eval.jsonl` (written before any change, scored once at the end) | 92.8% | **95.4%** (145/152) |
+| Whole system on `fresh_eval.jsonl` (development set: its mistakes guided the synonyms) | 90.1% | 97.4% (148/152) |
+| Model alone, 5-split cross-validation on unseen patterns (`data/cross_validation.json`) | 89.4% ± 1.9% | **90.0% ± 2.5%**, macro-F1 89.6% |
+| Commands above the 0.60 threshold, and how many of those are right | 86.4% at 95.8% | 87.8% at **96.1%** |
+
+"Whole system" is what a shopkeeper gets (`py -3.13 ml/intent_dataset/system_eval.py`). A command
+counts as right only with the labelled intent; "please repeat" counts as wrong. Of the 7 misses on the
+final set, 2 asked to repeat and 5 were a wrong guess, which saves nothing until the user confirms it.
+Both sets were written by the developer, not by shopkeepers, so they measure new phrasings, not new
+speakers; real phrases in `field_phrases.jsonl` would be the stronger test.
+
 - Prediction time ≈ 2 ms per command; model size ≈ 0.5 MB (runs on Render's free tier)
 
 On sentences close to the training patterns accuracy is close to 100%; the
@@ -47,6 +60,17 @@ instead. Comparing two template sets is noisy: one random generator is shared
 across intents, so adding patterns to one intent changes which patterns are held
 out for every intent after it. Compare over several seeds, the same for both sets.
 
+**What raised it (Dec 2026):**
+- `normalise()` glosses Punjabi, regional and English words to the word the training sentences use
+  ("kinni" → kitna, "vikri" → sale, "bhaao" → rate, "wages" → tankhwah, "ring" → call), and spoken
+  numbers ("paanch sau", "three", "ہزار") to 0, like digits. "do" (two / give) is left out on purpose.
+- `train.py` scores the model trained without the test patterns, then saves one trained on every
+  pattern with the same settings, so the app's model has seen every phrasing.
+- Word n-grams next to the character n-grams scored lower (88.7%) and were not kept.
+- With the new model three probe commands changed; the rules now handle them, with tests: "paani ka
+  bill 900" (an expense, not a bill), "2 kilo cheeni wapas aayi" (a return, not new stock) and
+  "2 ande do, purane toot gaye the" (a sale).
+
 ## Retraining (seconds)
 
 ```powershell
@@ -55,6 +79,7 @@ py -3.13 ml/intent_dataset/generate.py --per-intent 240
 py -3.13 ml/intent_dataset/validate.py
 py -3.13 ml/intent_dataset/train.py
 py -3.13 ml/intent_dataset/cross_validate.py   # optional: report numbers
+py -3.13 ml/intent_dataset/system_eval.py      # whole system on the hand-written sets
 py -3.13 -m pytest -q                          # make sure the app still works
 ```
 

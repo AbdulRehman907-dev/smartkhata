@@ -12,8 +12,10 @@ Steps:
     are calibrated and the 0.60 threshold of SRS FR-05 is meaningful.
  4. The final model is trained on train + validation and scored once on the
     held-out test set (sentence patterns never seen in training).
- 5. The model is saved to app/ml_models/intent_model.joblib with its metrics
-    in intent_model.json; full results go to data/model_results.json.
+ 5. The model the app uses is then trained again on every pattern (train +
+    validation + test), with the same settings and temperature, and saved to
+    app/ml_models/intent_model.joblib. Its metrics in intent_model.json are the
+    held-out ones from step 4; full results go to data/model_results.json.
 """
 import json
 import sys
@@ -119,16 +121,18 @@ def main():
         print("RESULT_JSON " + json.dumps({"accuracy": acc, "macro_f1": macro, "acc_above": float(acc_hi), "share_above": float(hi.mean()), "caught": wrong_lo, "by_lang": {k: v[0] / v[1] for k, v in by_lang.items()}}))
         return
 
-    # 4. save
+    # 4. save: the app's model learns every pattern; the scores above stay the held-out ones
+    shipped = build(ngram, C).fit(Xtr + Xva + Xte, ytr + yva + yte)
     MODEL_DIR.mkdir(exist_ok=True)
-    joblib.dump(final, MODEL_PATH, compress=3)
+    joblib.dump(shipped, MODEL_PATH, compress=3)
     meta = {
         "model": f"TF-IDF character {ngram[0]}-{ngram[1]} grams + Logistic Regression (C={C})",
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "intents": list(final.classes_),
+        "intents": list(shipped.classes_),
         "temperature": round(temperature, 3),
         "threshold": CONFIDENCE_THRESHOLD,
-        "train_examples": len(train) + len(val),
+        "train_examples": len(train) + len(val) + len(test),
+        "scored_on": "a model trained without the test patterns (train + validation)",
         "test_examples": len(test),
         "test_accuracy": round(acc, 4),
         "test_macro_f1": round(macro, 4),

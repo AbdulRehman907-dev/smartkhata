@@ -1,16 +1,17 @@
 # Smart Khata – Test Report
 
-Date: 29 Nov 2026, rerun 7 Dec 2026 after the second to fourth voice break rounds · Branch: `feat/voice-model-and-srs-gaps` · Tested against SRS v1.2 and SDD v1.2 (test cases TC-01 to TC-23)
+Date: 29 Nov 2026, rerun 8 Dec 2026 after the second to fifth voice break rounds, the Reports and Add Stock fixes, customer details by voice and the accuracy work · Branch: `feat/voice-model-and-srs-gaps` · Tested against SRS v1.2 and SDD v1.2 (test cases TC-01 to TC-23)
 
 ## Summary
 
 | Test layer | Result |
 |---|---|
-| Unit and integration tests (`pytest`, backend) | **381 passed, 0 failed** |
-| Code coverage of `app/services` | **91%** (CI fails the build below 70%) |
-| Flutter unit and widget tests (`flutter test`) | **29 passed, 0 failed**; `flutter analyze` finds no issues (5 Dec; the app has not changed since) |
+| Unit and integration tests (`pytest`, backend) | **526 passed, 0 failed** |
+| Code coverage of `app/services` | **91%** at the last coverage run (CI fails the build below 70%) |
+| Flutter unit and widget tests (`flutter test`) | **60 passed, 0 failed**; `flutter analyze` finds no issues (8 Dec) |
+| Voice system (model + rules) on 152 new hand-written commands (`ml/intent_dataset/system_eval.py`) | **95.4%** right (was 92.8%) |
 | Acceptance test against the running backend (`scripts/acceptance_test.py`) | **97 passed, 0 failed, 1 manual** |
-| Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). The six phone findings and the payroll change were rechecked in the web build on 5 Dec. |
+| Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). The six phone findings and the payroll change were rechecked in the web build on 5 Dec. The 7–8 Dec changes (Reports tabs, one add button, POS search, the new Add Stock dialog) were checked in the web build at phone size on 8 Dec. |
 | Usability session with 5 shopkeepers (TC-23) | **Not done.** It needs real users. |
 
 ## Acceptance results by test case
@@ -49,10 +50,11 @@ Date: 29 Nov 2026, rerun 7 Dec 2026 after the second to fourth voice break round
 
 | Measure | Target | Measured |
 |---|---|---|
-| API response time, 95th percentile (20 users at once, 1,000 products) | ≤ 500 ms | **287 ms** (360 ms on 5 Dec, 178 ms on 29 Nov) |
-| Sync 500 queued records | ≤ 60 s | **24.6 s** (30.7 s on 5 Dec, 11.4 s on 29 Nov) |
-| Voice command classification and reply, server side, 90th percentile | within the 5 s total | **162 ms** (127 ms on 5 Dec, 48 ms on 29 Nov) |
-| Intent model accuracy (5-split cross-validation on held-out templates) | – | **89.4% ± 1.9%** |
+| API response time, 95th percentile (20 users at once, 1,000 products) | ≤ 500 ms | **387 ms** (147 ms on 7 Dec, 287 ms on 6 Dec, 360 ms on 5 Dec, 178 ms on 29 Nov) |
+| Sync 500 queued records | ≤ 60 s | **25.8 s** (11.2 s on 7 Dec, 24.6 s on 6 Dec, 30.7 s on 5 Dec, 11.4 s on 29 Nov) |
+| Voice command classification and reply, server side, 90th percentile | within the 5 s total | **78 ms** (75 ms on 7 Dec, 162 ms on 6 Dec, 127 ms on 5 Dec, 48 ms on 29 Nov) |
+| Intent model accuracy (5-split cross-validation on held-out templates) | – | **90.0% ± 2.5%** (89.4% ± 1.9% before 8 Dec) |
+| Whole voice system on new hand-written commands (`final_eval.jsonl`, scored once) | – | **95.4%** (145 of 152) |
 
 The 5 Dec run was made on battery power (Windows Balanced plan), which slows the processor. All three targets are met in every run.
 
@@ -194,6 +196,54 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
       - 37 training sentences were tried for phrasings the model was unsure of.
       - Held-out accuracy was lower on all 5 paired seeds, by 5 points on average, and 4 commands that had passed then failed.
       - They were not kept. The rules above handle these phrasings, and the model is unchanged (89.4% ± 1.9% cross-validated).
+13. **Voice system, fifth break round (7 Dec 2026, from the phone).** On the phone, "tell me alis remaining balance" was answered with every customer's total (Rs. 0 owed, Rs. 750 held as advances), not with Ali's balance. English phrasings like it were then tried on the seeded shop. Each "before" below was checked against the engine as committed before this round. Each wrong result has a regression test in `tests/test_voice_round2.py` (41 more, 229 in all). The probe sets of all rounds (474 commands) still give the expected result for every command, and the acceptance suite still passes (97 of 97).
+    - **A name said with an English 's':**
+      - "alis balance" (Ali's, typed without the apostrophe) did not find Ali, and the reply was every customer's total. "what is noors balance" and "show alis khata" got "say that again". "Ali Razas balance" gave Ali's balance, not Ali Raza's, and "what does ali owe" was taken as a price check. A name that ends in s (a Haris next to a Hari) stays that name.
+      - "what is alis number" and "give me alis phone number" did not find Ali either, and "alis payment of 500 received" answered "No customer called 'Customer'".
+      - "what is sajid's balance" and "balance of sajid", with no customer called Sajid, were answered with every customer's total. They now say there is no customer called Sajid, also when the phone keyboard types a curly apostrophe (’).
+    - **Totals:**
+      - "total balance of all customers", "how much do all customers owe" and "sab customers ka total balance" were offered as new customers with those names. "what is the total udhaar" got "say that again", and "market mein kitna udhaar hai" the help list. They all give the total now.
+      - The total now says in English that it is all customers together, and names the three who owe the most. "who owes me money" (which got the help list) and "kis ka udhaar sab se zyada hai" (which got "say that again") give this answer too.
+      - "how much do i owe" was answered with what the customers owe the shop. It now gives what the shop owes its suppliers and which supplier is owed the most. "mujhe kitna dena hai" (which got the help list) and "sab suppliers ka balance" (which got "say that again") give the same.
+    - **Payments:**
+      - "noor paid 200 today" and "ali raza paid 300 today" were offered as shop expenses, and "bilal paid 200 today" marked the employee Bilal Cashier present. All three are offered as the customer's payment now.
+      - "paid ali 500", "paid 500 to ali" and "gave 500 to ali raza" (the shop paid the customer) were offered as the customer paying the shop. Voice now says this is not money received and saves nothing. "500 paid by ali" is still Ali paying the shop.
+    - **Questions:** an English question was not always taken as one. "did ali pay 500" was offered as a payment of Rs. 500. "how much salary is remaining for bilal", "what is bilal's salary" and "has bilal's salary been paid" were offered as paying Bilal's salary of Rs. 25000. A command that starts with a question word (what, how, who, did, does, has and others) is now taken as a question, so it is not offered as a payment, sale, expense, stock addition, salary or attendance. A salary question is answered from payroll. A Roman Urdu sale that starts with "do" (two, or give) is still a sale.
+    - **Known limit, not fixed:** a name the shop does not have, typed with an 's' and no apostrophe ("what is sajids balance"), still gets the total, because "sajids" could be any word. The reply now says it is all customers together.
+    - **Model:** not changed. The rules handle these phrasings.
+14. **Reports, inventory and Add Stock (7–8 Dec 2026, from four phone screenshots).**
+    - **Reports showed Rs. 0 in every tab.** The Cash Book tab showed Rs. 0 and no entries, while Cash Book & Expenses (from the menu) showed the shop's payments. The Reports screen loaded its three tabs together and blanked all three when the summary or the forecast failed. Each tab now loads on its own. A tab that fails says "Could not load the …" with TRY AGAIN, and never shows Rs. 0 as if it were the balance (`test/reports_screen_test.dart`, 3 tests).
+    - **Why the summary failed on the server:** not confirmed on the live data (it needs the Render log). A record with an empty (null) field, such as a sale line saved without a buying price, made the summary, the dashboard, the cash book or the forecast fail with a server error. An empty amount now counts as 0 and an empty list as no lines (`tests/test_report_old_records.py`, 16 tests).
+    - **Two add buttons** on Customers & Khata and on Inventory (one in the top bar, one round one at the bottom): the top-bar ones are gone. **The QR icon** in the POS search box did nothing and is gone (`test/screen_layout_test.dart`, 3 tests).
+    - **Add Stock takes the buying price, the selling price and the wallet that paid.**
+      - The buying price becomes the average of the stock on hand and the new stock, weighted by quantity: 10 kg at Rs. 80 plus 50 kg at Rs. 100 gives Rs. 96.67. A typed selling price applies to all the stock.
+      - The money paid is saved in the Cash Book as a stock purchase (category `purchases`), which is not counted again in profit.
+      - The dialog shows the new average and the profit per unit before saving. The wallet list sits right under the quantity, because a Cash Book entry cannot be deleted.
+      - Supplier deliveries keep the newest buying price, as SDD 6.2 says: on 8 Dec the owner decided not to average them. TC-03 and `tests/test_transactions.py` expect 100, as before.
+      - 12 backend tests (`tests/test_add_stock_average.py`) and 10 app tests (`test/add_stock_dialog_test.dart`).
+    - **Small phones:** a product's options sheet needed about 780 px of screen height and was cut off below that; it scrolls now. The Inventory summary banner was wider than a 360 px phone with the test font; its figures shrink to fit.
+    - **Acceptance TC-16** asked the summary for the UTC date, while reports count Pakistan days. It failed for any run between 00:00 and 05:00 Pakistan time (95 of 97 at 00:00 on 8 Dec). It now asks for the Pakistan days the run covers, and the rerun at 00:02 passed 97 of 97.
+    - **Known limits, not changed:**
+      - The Add Stock preview rounds a half paisa up, while the server rounds it to even, so the preview can be Rs. 0.01 off in rare cases.
+      - Two phones adding stock to one product at the same moment can work out the average from stale stock.
+      - The Reports cash book list showed each entry's UTC date (fixed on 8 Dec: see item 15).
+15. **Four findings from a review of the 7–8 Dec work (8 Dec 2026).**
+    - **NaN or Infinity as a price:** a client other than the app could send `NaN` or `Infinity` as a buying price, quantity or amount, and the server saved it, so the average price and the reports went wrong. Every request model now refuses numbers that are not finite, with a 422 that names the field (`tests/test_finite_numbers.py`, 25 tests).
+    - **Add Stock text boxes not freed:** the dialog made new text controllers each time it opened and never released them. It is now its own widget that frees them when it closes, by Cancel or by Save.
+    - **Option buttons cut off on a 375 px phone** ("Add St", "Deduct /"): the choices wrap and their labels shrink to fit.
+    - **Reports cash book dates:** each entry now shows its Pakistan date (UTC + 5), so an entry made at 1:30 am no longer shows the day before.
+    - App tests: `test/add_stock_dialog_test.dart` (3 more), `test/pk_time_test.dart`, `test/reports_screen_test.dart` (1 more).
+16. **New customers by voice, with their details (8 Dec 2026).**
+    - "naya customer Usman Ghani" asks, one question at a time, for the phone, the address and any old udhaar (Urdu, English in brackets); "nahi" skips a question, and details already said are not asked again. Then the confirm card shows everything, and Confirm saves the customer once. While a question is open, "stop" or "cancel" ends it.
+    - Only an app that says it can answer (build 7 sends `can_answer`) gets the questions; older apps get the confirm card at once, as before.
+    - A known customer's phone, address, credit limit or type can be changed by voice ("Ali ka naya number 03009998887"). The card shows the old and the new value; nothing is saved without Confirm, a phone that another customer already has is warned about, and two customers with the same name are asked about.
+    - Tests: `tests/test_voice_customer_details.py` (36), `smart_khata_app/test/voice_reply_test.dart` (13) and `test/voice_customer_questions_test.dart` (5 screen tests).
+17. **Voice accuracy above 95% (8 Dec 2026).**
+    - **How it was measured:** two sets of 152 commands each (8 per intent in Urdu script, Roman Urdu, Punjabi, English and mixed), written by hand and never used for training. Each went through the whole system (model + rules) in a seeded shop. The first set guided the changes. The second was written before any change and scored once, at the end.
+    - **Result:** on the second set the system went from 92.8% to **95.4%** (145 of 152; 2 asked to repeat, 5 wrong guesses that save nothing without Confirm). The first set went from 90.1% to 97.4%. The model alone, cross-validated on unseen sentence patterns: 89.4% ± 1.9% → 90.0% ± 2.5%.
+    - **What changed:** the normaliser glosses Punjabi, regional and English words ("kinni", "vikri", "bhaao", "wages", "ring") and spoken numbers to the words the model knows (`tests/test_intent_synonyms.py`, 13 tests). The app's model is now trained on every sentence pattern; its reported scores still come from a model that never saw the test patterns.
+    - **Three commands the new model changed**, now handled by the rules: "paani ka bill 900" was read as a bill to print (it is an expense), "2 kilo cheeni wapas aayi" was offered as +2 kg of stock (returns are recorded from the order screen) and "2 ande do, purane toot gaye the" was refused as broken goods (it is a sale). Tests in `tests/test_voice_round2.py` (2 more, 231 in all). All 474 probe commands of the earlier rounds give the expected result.
+    - **Limit:** the sets were written by the developer, so they test new phrasings, not new speakers or speech-recognition errors.
 
 ## Not covered
 
@@ -208,4 +258,5 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
 cd smart_khata_backend
 py -3.13 -m pytest --cov=app/services
 py -3.13 scripts/acceptance_test.py --base http://127.0.0.1:8000
+py -3.13 ml/intent_dataset/system_eval.py
 ```

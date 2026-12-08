@@ -1,0 +1,152 @@
+{"text": "bhai cheeni kitni bachi hui hai", "intent": "check_stock", "lang": "rur"}
+{"text": "do we still have cooking oil", "intent": "check_stock", "lang": "en"}
+{"text": "دال کتنی رہ گئی ہے", "intent": "check_stock", "lang": "ur"}
+{"text": "chaawal kinne pye ne", "intent": "check_stock", "lang": "pa"}
+{"text": "soap ke kitne piece hain abhi", "intent": "check_stock", "lang": "mix"}
+{"text": "check how much flour is in stock", "intent": "check_stock", "lang": "en"}
+{"text": "انڈے کتنے ہیں دکان میں", "intent": "check_stock", "lang": "ur"}
+{"text": "ghee ka kitna maal para hai", "intent": "check_stock", "lang": "rur"}
+{"text": "Usman ko teen kilo chawal udhaar de do", "intent": "create_order", "lang": "rur"}
+{"text": "give Shahid one kg ghee cash", "intent": "create_order", "lang": "en"}
+{"text": "طارق کو دو کلو چینی دو", "intent": "create_order", "lang": "ur"}
+{"text": "Aslam nu do darjan anday vech deyo", "intent": "create_order", "lang": "pa"}
+{"text": "chaar soap aur ek kilo daal ka sauda karo", "intent": "create_order", "lang": "rur"}
+{"text": "Ayesha took 5 kg flour on khata", "intent": "create_order", "lang": "en"}
+{"text": "حمزہ کو ایک پیکٹ چائے نقد دے دو", "intent": "create_order", "lang": "ur"}
+{"text": "Rashid ne do kilo cheeni li udhaar pe", "intent": "create_order", "lang": "rur"}
+{"text": "Usman ke zimme kitne paise hain", "intent": "check_balance", "lang": "rur"}
+{"text": "what is Shahid's outstanding amount", "intent": "check_balance", "lang": "en"}
+{"text": "طارق کا حساب بتاؤ", "intent": "check_balance", "lang": "ur"}
+{"text": "Aslam ne kinne dene ne", "intent": "check_balance", "lang": "pa"}
+{"text": "Ayesha ka khata kitna hai", "intent": "check_balance", "lang": "rur"}
+{"text": "check Hamza's account balance", "intent": "check_balance", "lang": "en"}
+{"text": "راشد کا ادھار کتنا ہے", "intent": "check_balance", "lang": "ur"}
+{"text": "Nadeem pe kitna baqi hai", "intent": "check_balance", "lang": "rur"}
+{"text": "Usman ne 800 jama kar diye", "intent": "record_payment", "lang": "rur"}
+{"text": "Shahid gave us 1200 today", "intent": "record_payment", "lang": "en"}
+{"text": "طارق نے دو ہزار دے دیے", "intent": "record_payment", "lang": "ur"}
+{"text": "Aslam ne 600 jama karaye ne", "intent": "record_payment", "lang": "pa"}
+{"text": "Ayesha se 2500 wasool ho gaye easypaisa pe", "intent": "record_payment", "lang": "rur"}
+{"text": "Hamza paid back 900", "intent": "record_payment", "lang": "en"}
+{"text": "راشد نے تین ہزار نقد دیے", "intent": "record_payment", "lang": "ur"}
+{"text": "Nadeem ki taraf se 400 aaye", "intent": "record_payment", "lang": "rur"}
+{"text": "dukaan ka kiraya 15000 de diya", "intent": "add_expense", "lang": "rur"}
+{"text": "electricity bill 3500 paid", "intent": "add_expense", "lang": "en"}
+{"text": "صفائی والے کو تین سو دیے", "intent": "add_expense", "lang": "ur"}
+{"text": "bijli da bill 2800 bhar dita", "intent": "add_expense", "lang": "pa"}
+{"text": "rickshaw ka kiraya 150 kharcha", "intent": "add_expense", "lang": "rur"}
+{"text": "spent 500 on repairs", "intent": "add_expense", "lang": "en"}
+{"text": "چائے پانی پر سو روپے خرچ ہوئے", "intent": "add_expense", "lang": "ur"}
+{"text": "gas ka bill 1800 jazzcash se diya", "intent": "add_expense", "lang": "rur"}
+{"text": "bees kilo aata stock mein jama karo", "intent": "add_stock", "lang": "rur"}
+{"text": "put 10 kg sugar into stock", "intent": "add_stock", "lang": "en"}
+{"text": "دس پیکٹ چائے اسٹاک میں بڑھاؤ", "intent": "add_stock", "lang": "ur"}
+{"text": "chawal 25 kilo hor stock vich jama karo", "intent": "add_stock", "lang": "pa"}
+{"text": "soap ke 24 piece aaye hain stock update karo", "intent": "add_stock", "lang": "mix"}
+{"text": "increase rice stock by 30 kg", "intent": "add_stock", "lang": "en"}
+{"text": "گھی کے پانچ ڈبے اسٹاک میں ڈال دو", "intent": "add_stock", "lang": "ur"}
+{"text": "anday 10 darjan stock mein charha do", "intent": "add_stock", "lang": "rur"}
+{"text": "Kamran ki hazri laga do aaj", "intent": "mark_attendance", "lang": "rur"}
+{"text": "Bilal is absent today", "intent": "mark_attendance", "lang": "en"}
+{"text": "آصف آج حاضر ہے", "intent": "mark_attendance", "lang": "ur"}
+{"text": "Zahid ajj chutti te ae", "intent": "mark_attendance", "lang": "pa"}
+{"text": "Waqas aaj nahi aaya absent laga do", "intent": "mark_attendance", "lang": "rur"}
+{"text": "mark Sajid present", "intent": "mark_attendance", "lang": "en"}
+{"text": "رضوان کی چھٹی لگا دو", "intent": "mark_attendance", "lang": "ur"}
+{"text": "Naveed aadhe din ke liye aaya", "intent": "mark_attendance", "lang": "rur"}
+{"text": "is hafte ki sale dikhao", "intent": "run_report", "lang": "rur"}
+{"text": "what were yesterday's sales", "intent": "run_report", "lang": "en"}
+{"text": "اس مہینے کی کمائی بتاؤ", "intent": "run_report", "lang": "ur"}
+{"text": "es mahine da munafa kinna ae", "intent": "run_report", "lang": "pa"}
+{"text": "aaj kitna kamaya", "intent": "run_report", "lang": "rur"}
+{"text": "weekly report please", "intent": "run_report", "lang": "en"}
+{"text": "کل کی سیل کتنی تھی", "intent": "run_report", "lang": "ur"}
+{"text": "mahine ka hisaab kitaab report do", "intent": "run_report", "lang": "rur"}
+{"text": "Kamran ki salary de do", "intent": "pay_salary", "lang": "rur"}
+{"text": "pay Bilal's salary in cash", "intent": "pay_salary", "lang": "en"}
+{"text": "آصف کو اس مہینے کی تنخواہ دو", "intent": "pay_salary", "lang": "ur"}
+{"text": "Zahid di tankhah ada kar deyo", "intent": "pay_salary", "lang": "pa"}
+{"text": "Waqas ko 18000 tankhwah do", "intent": "pay_salary", "lang": "rur"}
+{"text": "salary for Sajid please", "intent": "pay_salary", "lang": "en"}
+{"text": "رضوان کی تنخواہ بینک میں بھیج دو", "intent": "pay_salary", "lang": "ur"}
+{"text": "Naveed ko mahine ki tankhwah ada karo", "intent": "pay_salary", "lang": "rur"}
+{"text": "Usman ka bill bana ke bhejo", "intent": "generate_bill", "lang": "rur"}
+{"text": "make a bill for Shahid", "intent": "generate_bill", "lang": "en"}
+{"text": "پچھلی رسید پرنٹ کرو", "intent": "generate_bill", "lang": "ur"}
+{"text": "akhri bill vekhao", "intent": "generate_bill", "lang": "pa"}
+{"text": "last wala bill dobara nikalo", "intent": "generate_bill", "lang": "mix"}
+{"text": "show the last bill", "intent": "generate_bill", "lang": "en"}
+{"text": "حمزہ کا بل نکالو", "intent": "generate_bill", "lang": "ur"}
+{"text": "Rashid ki raseed bana do", "intent": "generate_bill", "lang": "rur"}
+{"text": "kal match kaun jeeta", "intent": "unknown", "lang": "rur"}
+{"text": "play some music", "intent": "unknown", "lang": "en"}
+{"text": "آج کون سا دن ہے", "intent": "unknown", "lang": "ur"}
+{"text": "tera naa ki ae", "intent": "unknown", "lang": "pa"}
+{"text": "torch on karo", "intent": "unknown", "lang": "mix"}
+{"text": "how is the weather outside", "intent": "unknown", "lang": "en"}
+{"text": "مجھے نیند آ رہی ہے", "intent": "unknown", "lang": "ur"}
+{"text": "chai bana do yaar", "intent": "unknown", "lang": "rur"}
+{"text": "Madina Wholesale ko 7000 diye", "intent": "supplier_payment", "lang": "rur"}
+{"text": "paid 12000 to Farooq Traders", "intent": "supplier_payment", "lang": "en"}
+{"text": "مدینہ ہول سیل کو دس ہزار بھیجے", "intent": "supplier_payment", "lang": "ur"}
+{"text": "Haji Store nu 4000 de dite", "intent": "supplier_payment", "lang": "pa"}
+{"text": "Al Rehman Distributors ka 6000 ada kar do", "intent": "supplier_payment", "lang": "rur"}
+{"text": "Haji Store payment 3000 done", "intent": "supplier_payment", "lang": "en"}
+{"text": "الرحمان ڈسٹری بیوٹرز کو آٹھ ہزار ادا کیے", "intent": "supplier_payment", "lang": "ur"}
+{"text": "Farooq Traders wale ko 9000 jazzcash kiye", "intent": "supplier_payment", "lang": "rur"}
+{"text": "Usman ko whatsapp pe udhaar yaad karwao", "intent": "whatsapp_reminder", "lang": "rur"}
+{"text": "whatsapp Shahid his balance", "intent": "whatsapp_reminder", "lang": "en"}
+{"text": "طارق کو ادھار کا پیغام بھیجو", "intent": "whatsapp_reminder", "lang": "ur"}
+{"text": "Aslam nu paise di yaad dihani bhejo", "intent": "whatsapp_reminder", "lang": "pa"}
+{"text": "Ayesha ko reminder bhej do", "intent": "whatsapp_reminder", "lang": "mix"}
+{"text": "send a reminder to Hamza", "intent": "whatsapp_reminder", "lang": "en"}
+{"text": "راشد کو حساب واٹس ایپ کرو", "intent": "whatsapp_reminder", "lang": "ur"}
+{"text": "Nadeem ko paison ka message bhejo", "intent": "whatsapp_reminder", "lang": "rur"}
+{"text": "Usman ko phone karo", "intent": "call_customer", "lang": "rur"}
+{"text": "phone Shahid", "intent": "call_customer", "lang": "en"}
+{"text": "طارق کو فون لگاؤ", "intent": "call_customer", "lang": "ur"}
+{"text": "Aslam nu call karo", "intent": "call_customer", "lang": "pa"}
+{"text": "Ayesha ka number dial karo", "intent": "call_customer", "lang": "mix"}
+{"text": "give Hamza a call", "intent": "call_customer", "lang": "en"}
+{"text": "راشد سے بات کراؤ", "intent": "call_customer", "lang": "ur"}
+{"text": "Nadeem ko call milao", "intent": "call_customer", "lang": "rur"}
+{"text": "2000 ka note diya 1350 ka bill kitne wapas", "intent": "calculate_change", "lang": "rur"}
+{"text": "he paid 1000 for a 780 bill what change do I give", "intent": "calculate_change", "lang": "en"}
+{"text": "پانچ سو دیے دو سو اسی کا بل بقایا کتنا", "intent": "calculate_change", "lang": "ur"}
+{"text": "1000 ditte 450 da saman kinne mor dene", "intent": "calculate_change", "lang": "pa"}
+{"text": "bill 230 hai 500 mile change kitna", "intent": "calculate_change", "lang": "rur"}
+{"text": "change for 5000 on a bill of 4200", "intent": "calculate_change", "lang": "en"}
+{"text": "ہزار دیے چھ سو کا بل کتنے واپس کروں", "intent": "calculate_change", "lang": "ur"}
+{"text": "100 mein se 60 gaye baqi kitne lautane", "intent": "calculate_change", "lang": "rur"}
+{"text": "naya customer Usman banao", "intent": "add_customer", "lang": "rur"}
+{"text": "create a customer account for Shahid", "intent": "add_customer", "lang": "en"}
+{"text": "نیا کسٹمر طارق بناؤ نمبر 03001112223", "intent": "add_customer", "lang": "ur"}
+{"text": "Aslam nu nawa gahak bana deyo", "intent": "add_customer", "lang": "pa"}
+{"text": "new khata kholo Ayesha ka", "intent": "add_customer", "lang": "mix"}
+{"text": "add Hamza as a new customer", "intent": "add_customer", "lang": "en"}
+{"text": "راشد کو نئے گاہک میں شامل کرو", "intent": "add_customer", "lang": "ur"}
+{"text": "naya gahak Nadeem phone 03334445556", "intent": "add_customer", "lang": "rur"}
+{"text": "naya product chai 450 ka packet list mein daalo", "intent": "add_product", "lang": "rur"}
+{"text": "add a new item sugar at 160 per kg", "intent": "add_product", "lang": "en"}
+{"text": "نیا آئٹم گھی چھ سو روپے کا شامل کرو", "intent": "add_product", "lang": "ur"}
+{"text": "nawa saman sabun 120 rupaye da list vich pao", "intent": "add_product", "lang": "pa"}
+{"text": "new item daal 320 rupay kilo", "intent": "add_product", "lang": "mix"}
+{"text": "create product flour price 130", "intent": "add_product", "lang": "en"}
+{"text": "نئی پروڈکٹ انڈے پچیس روپے کی شامل کرو", "intent": "add_product", "lang": "ur"}
+{"text": "list mein naya maal chawal 290 rupay daalo", "intent": "add_product", "lang": "rur"}
+{"text": "daal ka rate batao", "intent": "check_price", "lang": "rur"}
+{"text": "how much is sugar per kg", "intent": "check_price", "lang": "en"}
+{"text": "چاول کتنے کے ہیں", "intent": "check_price", "lang": "ur"}
+{"text": "ghee kinne da ae", "intent": "check_price", "lang": "pa"}
+{"text": "soap ki price kya hai", "intent": "check_price", "lang": "mix"}
+{"text": "price of flour", "intent": "check_price", "lang": "en"}
+{"text": "انڈوں کی قیمت بتاؤ", "intent": "check_price", "lang": "ur"}
+{"text": "chai ka packet kitne ka hai", "intent": "check_price", "lang": "rur"}
+{"text": "kaun kaun si cheez mangwani hai", "intent": "restock_list", "lang": "rur"}
+{"text": "show me the low stock items", "intent": "restock_list", "lang": "en"}
+{"text": "کیا کیا ختم ہو رہا ہے", "intent": "restock_list", "lang": "ur"}
+{"text": "kehdi cheez mukan wali ae", "intent": "restock_list", "lang": "pa"}
+{"text": "reorder list dikhao", "intent": "restock_list", "lang": "mix"}
+{"text": "what do I need to restock", "intent": "restock_list", "lang": "en"}
+{"text": "کون سی چیزیں کم ہیں", "intent": "restock_list", "lang": "ur"}
+{"text": "maal mangwane ki list bana do", "intent": "restock_list", "lang": "rur"}

@@ -1,6 +1,6 @@
 {
-  "model": "TF-IDF character 2-6 grams + Logistic Regression (C=30)",
-  "trained_at": "2026-11-29T18:06:59+00:00",
+  "model": "TF-IDF character 2-5 grams + Logistic Regression (C=30)",
+  "trained_at": "2026-12-08T04:27:38+00:00",
   "intents": [
     "add_customer",
     "add_expense",
@@ -24,26 +24,22 @@
   ],
   "temperature": 0.8,
   "threshold": 0.6,
-  "train_examples": 2803,
+  "train_examples": 3488,
+  "scored_on": "a model trained without the test patterns (train + validation)",
   "test_examples": 685,
-  "test_accuracy": 0.8394,
-  "test_macro_f1": 0.8306,
+  "test_accuracy": 0.873,
+  "test_macro_f1": 0.866,
   "test_accuracy_by_language": {
-    "rur": 0.7914,
-    "mix": 0.9581,
-    "en": 0.7602,
-    "ur": 0.8387,
-    "pa": 0.8452
+    "rur": 0.8129,
+    "mix": 0.9641,
+    "en": 0.8363,
+    "ur": 0.879,
+    "pa": 0.8571
   },
-  "share_above_threshold": 0.7839,
-  "accuracy_above_threshold": 0.946,
-  "mistakes_caught_by_threshold": 0.7364,
+  "share_above_threshold": 0.8599,
+  "accuracy_above_threshold": 0.9491,
+  "mistakes_caught_by_threshold": 0.6552,
   "top_confusions": [
-    [
-      "call_customer",
-      "check_balance",
-      8
-    ],
     [
       "add_customer",
       "call_customer",
@@ -60,18 +56,13 @@
       7
     ],
     [
-      "check_price",
-      "check_balance",
-      7
-    ],
-    [
-      "unknown",
-      "check_balance",
+      "add_stock",
+      "create_order",
       6
     ],
     [
       "unknown",
-      "check_price",
+      "check_balance",
       6
     ],
     [
@@ -80,51 +71,61 @@
       6
     ],
     [
-      "restock_list",
-      "check_stock",
+      "check_price",
+      "check_balance",
       6
     ],
     [
       "check_stock",
       "add_stock",
       5
+    ],
+    [
+      "create_order",
+      "generate_bill",
+      5
+    ],
+    [
+      "record_payment",
+      "add_expense",
+      5
     ]
   ],
   "per_intent": {
     "check_stock": {
-      "precision": 0.6521739130434783,
-      "recall": 0.8571428571428571,
-      "f1-score": 0.7407407407407407,
-      "support": 35.0
-    },
-    "create_order": {
       "precision": 0.7894736842105263,
       "recall": 0.8571428571428571,
       "f1-score": 0.821917808219178,
       "support": 35.0
     },
+    "create_order": {
+      "precision": 0.7692307692307693,
+      "recall": 0.8571428571428571,
+      "f1-score": 0.8108108108108109,
+      "support": 35.0
+    },
     "check_balance": {
-      "precision": 0.5555555555555556,
+      "precision": 0.6481481481481481,
       "recall": 1.0,
-      "f1-score": 0.7142857142857143,
+      "f1-score": 0.7865168539325843,
       "support": 35.0
     },
     "record_payment": {
-      "precision": 0.9117647058823529,
-      "recall": 0.8857142857142857,
-      "f1-score": 0.8985507246376812,
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1-score": 0.9230769230769231,
       "support": 35.0
     },
     "add_expense": {
-      "precision": 0.8918918918918919,
-      "recall": 0.9166666666666666,
-      "f1-score": 0.9041095890410958,
+      "precision": 0.8648648648648649,
+      "recall": 0.8888888888888888,
+      "f1-score": 0.8767123287671232,
       "support": 36.0
     },
     "add_stock": {
-      "precision": 0.6842105263157895,
-      "recall": 0.7222222222222222,
-      "f1-score": 0.7027027027027027,
+      "precision": 0.6756756756756757,
+      "recall": 0.6944444444444444,
+      "f1-score": 0.684931506849315,
       "support": 36.0
     },
     "mark_attendance": {
@@ -134,15 +135,15 @@
       "support": 33.0
     },
     "run_report": {
-      "precision": 0.8928571428571429,
-      "recall": 0.6944444444444444,
-      "f1-score": 0.78125,
+      "precision": 0.9,
+      "recall": 0.75,
+      "f1-score": 0.8181818181818182,
       "support": 36.0
     },
     "pay_salary": {
       "precision": 1.0,
-      "recall": 0.9743589743589743,
-      "f1-score": 0.987012987012987,
+      "recall": 1.0,
+      "f1-score": 1.0,
       "support": 39.0
     },
     "generate_bill": {
@@ -152,15 +153,15 @@
       "support": 28.0
     },
     "unknown": {
-      "precision": 0.6470588235294118,
-      "recall": 0.36666666666666664,
-      "f1-score": 0.46808510638297873,
+      "precision": 0.8333333333333334,
+      "recall": 0.5,
+      "f1-score": 0.625,
       "support": 30.0
     },
     "supplier_payment": {
-      "precision": 0.8888888888888888,
+      "precision": 0.851063829787234,
       "recall": 1.0,
-      "f1-score": 0.9411764705882353,
+      "f1-score": 0.9195402298850575,
       "support": 40.0
     },
     "whatsapp_reminder": {
@@ -170,9 +171,9 @@
       "support": 38.0
     },
     "call_customer": {
-      "precision": 0.7419354838709677,
-      "recall": 0.6571428571428571,
-      "f1-score": 0.696969696969697,
+      "precision": 0.813953488372093,
+      "recall": 1.0,
+      "f1-score": 0.8974358974358975,
       "support": 35.0
     },
     "calculate_change": {
@@ -194,28 +195,28 @@
       "support": 42.0
     },
     "check_price": {
-      "precision": 0.7931034482758621,
-      "recall": 0.5897435897435898,
-      "f1-score": 0.6764705882352942,
+      "precision": 0.9230769230769231,
+      "recall": 0.6153846153846154,
+      "f1-score": 0.7384615384615385,
       "support": 39.0
     },
     "restock_list": {
       "precision": 1.0,
-      "recall": 0.8125,
-      "f1-score": 0.896551724137931,
+      "recall": 1.0,
+      "f1-score": 1.0,
       "support": 32.0
     },
-    "accuracy": 0.8394160583941606,
+    "accuracy": 0.872992700729927,
     "macro avg": {
-      "precision": 0.849173542554139,
-      "recall": 0.8346432076695235,
-      "f1-score": 0.8306330513605503,
+      "precision": 0.8818002084687548,
+      "recall": 0.8707695812958971,
+      "f1-score": 0.8660415704482352,
       "support": 685.0
     },
     "weighted avg": {
-      "precision": 0.8547863472110064,
-      "recall": 0.8394160583941606,
-      "f1-score": 0.836140629871159,
+      "precision": 0.8855421280392861,
+      "recall": 0.872992700729927,
+      "f1-score": 0.8691847757237584,
       "support": 685.0
     }
   },
@@ -309,8 +310,8 @@
         0,
         0,
         0,
-        31,
-        4,
+        30,
+        5,
         0,
         0,
         0,
@@ -331,14 +332,14 @@
         0,
         0,
         0,
-        33,
+        32,
         0,
         0,
         0,
         0,
         0,
-        1,
         0,
+        2,
         0,
         0,
         2,
@@ -349,11 +350,11 @@
       ],
       [
         0,
-        5,
+        6,
         0,
         0,
         0,
-        26,
+        25,
         0,
         0,
         0,
@@ -390,14 +391,14 @@
         0
       ],
       [
-        4,
+        2,
         0,
         7,
         0,
         0,
         0,
         0,
-        25,
+        27,
         0,
         0,
         0,
@@ -414,12 +415,12 @@
         0,
         0,
         0,
-        1,
         0,
         0,
         0,
         0,
-        38,
+        0,
+        39,
         0,
         0,
         0,
@@ -463,14 +464,14 @@
         3,
         0,
         0,
-        11,
+        15,
         0,
         0,
         0,
         0,
         0,
         0,
-        6,
+        2,
         0
       ],
       [
@@ -518,18 +519,18 @@
       [
         0,
         0,
-        8,
-        2,
         0,
         0,
         0,
         0,
         0,
         0,
-        2,
         0,
         0,
-        23,
+        0,
+        0,
+        0,
+        35,
         0,
         0,
         0,
@@ -602,25 +603,6 @@
       [
         6,
         3,
-        7,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        23,
-        0
-      ],
-      [
         6,
         0,
         0,
@@ -636,10 +618,29 @@
         0,
         0,
         0,
+        24,
+        0
+      ],
+      [
         0,
         0,
         0,
-        26
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        32
       ]
     ]
   }
