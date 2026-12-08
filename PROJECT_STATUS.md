@@ -37,7 +37,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 526 backend tests pass (8 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 60 Flutter tests pass and `flutter analyze` finds no issues (8 Dec). CI fails below 70% coverage of `app/services`.
+  - 526 backend tests pass (8 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 62 Flutter tests pass and `flutter analyze` finds no issues (8 Dec). CI fails below 70% coverage of `app/services`.
   - Acceptance suite: 97 of 97 checks pass (rerun 8 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).

@@ -8,7 +8,7 @@ Date: 29 Nov 2026, rerun 8 Dec 2026 after the second to fifth voice break rounds
 |---|---|
 | Unit and integration tests (`pytest`, backend) | **526 passed, 0 failed** |
 | Code coverage of `app/services` | **91%** at the last coverage run (CI fails the build below 70%) |
-| Flutter unit and widget tests (`flutter test`) | **60 passed, 0 failed**; `flutter analyze` finds no issues (8 Dec) |
+| Flutter unit and widget tests (`flutter test`) | **62 passed, 0 failed**; `flutter analyze` finds no issues (8 Dec) |
 | Voice system (model + rules) on 152 new hand-written commands (`ml/intent_dataset/system_eval.py`) | **95.4%** right (was 92.8%) |
 | Acceptance test against the running backend (`scripts/acceptance_test.py`) | **97 passed, 0 failed, 1 manual** |
 | Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). The six phone findings and the payroll change were rechecked in the web build on 5 Dec. The 7–8 Dec changes (Reports tabs, one add button, POS search, the new Add Stock dialog) were checked in the web build at phone size on 8 Dec. |
@@ -233,6 +233,7 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
     - **Option buttons cut off on a 375 px phone** ("Add St", "Deduct /"): the choices wrap and their labels shrink to fit.
     - **Reports cash book dates:** each entry now shows its Pakistan date (UTC + 5), so an entry made at 1:30 am no longer shows the day before.
     - App tests: `test/add_stock_dialog_test.dart` (3 more), `test/pk_time_test.dart`, `test/reports_screen_test.dart` (1 more).
+    - **Tap ripple hidden on Inventory and Customers rows** (found by CI on 8 Dec, whose newer Flutter checks for it): each row sat in a white box that covered its ripple. The rows now have their own Material (`test/list_tile_ink_test.dart`, 2 tests).
 16. **New customers by voice, with their details (8 Dec 2026).**
     - "naya customer Usman Ghani" asks, one question at a time, for the phone, the address and any old udhaar (Urdu, English in brackets); "nahi" skips a question, and details already said are not asked again. Then the confirm card shows everything, and Confirm saves the customer once. While a question is open, "stop" or "cancel" ends it.
     - Only an app that says it can answer (build 7 sends `can_answer`) gets the questions; older apps get the confirm card at once, as before.

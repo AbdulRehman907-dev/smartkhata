@@ -776,7 +776,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(color: isOut ? AppConstants.alertRed.withValues(alpha: 0.4) : AppConstants.softBorder),
                             ),
-                            child: ListTile(
+                            // The row's own Material shows the tap ripple above the card's white colour.
+                            child: Material(
+                              type: MaterialType.transparency,
+                              borderRadius: BorderRadius.circular(14),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
                               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                               leading: Container(
                                 width: 48,
@@ -839,6 +844,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                 ],
                               ),
                               onTap: () => _showProductActionsBottomSheet(p),
+                            ),
                             ),
                           );
                         },
