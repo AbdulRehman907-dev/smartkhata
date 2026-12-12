@@ -66,7 +66,16 @@ const customerDetailQuestions = ['ASK_PHONE', 'ASK_ADDRESS', 'ASK_OPENING_BALANC
 
 // The word put before an answer, so the server reads it as that detail: "... number 0300...", "... pata Main Bazar".
 const _answerLabels = {'ASK_PHONE': 'number', 'ASK_ADDRESS': 'pata', 'ASK_OPENING_BALANCE': 'purana udhaar'};
-const _skipWords = {'nahi', 'nahin', 'nhi', 'no', 'none', 'skip', 'koi', 'نہیں', 'کوئی'};
+const _skipWords = {'nahi', 'nahin', 'nhi', 'naheen', 'nai', 'no', 'none', 'skip', 'koi', 'نہیں', 'نئیں', 'کوئی'};
+// Digits said as words when reading out a phone number (English, also heard in Urdu script; Urdu; Punjabi).
+const _digitWords = {
+  'zero', 'zeero', 'sifar', 'sifr', 'صفر', 'زیرو', 'one', 'ek', 'aik', 'ik', 'ikk', 'ون', 'ایک', 'اک', 'two', 'do',
+  'ٹو', 'دو', 'three', 'teen', 'tin', 'tinn', 'تھری', 'تین', 'تن', 'four', 'char', 'chaar', 'فور', 'چار', 'five',
+  'panch', 'paanch', 'panj', 'فائیو', 'پانچ', 'پنج', 'six', 'chay', 'chhe', 'che', 'سکس', 'چھ', 'چھے', 'seven', 'saat',
+  'sat', 'satt', 'سیون', 'سات', 'ست', 'eight', 'aath', 'atth', 'ایٹ', 'آٹھ', 'اٹھ', 'nine', 'nau', 'نائن', 'نو',
+  'double', 'ڈبل', 'triple', 'ٹرپل',
+};
+const _zeroOrRepeat = {'zero', 'zeero', 'sifar', 'sifr', 'صفر', 'زیرو', 'double', 'ڈبل', 'triple', 'ٹرپل'};
 const _udhaarWords = {'udhaar', 'udhar', 'baqaya', 'hai', 'he', 'ادھار', 'بقایا', 'ہے'};
 // Goods said with a quantity are a sale, never an address ("Ali ko 2 kilo cheeni do").
 const _unitWords = {'kilo', 'kg', 'gram', 'gm', 'litre', 'liter', 'packet', 'dozen', 'darjan', 'کلو', 'گرام', 'لیٹر',
@@ -113,7 +122,16 @@ bool _answersCustomerQuestion(String text, List<String> words, String kind) {
   if (words.every(_skipWords.contains)) return true;
   switch (kind) {
     case 'ASK_PHONE':
-      return _phoneToken.hasMatch(text.replaceAll(RegExp(r'[\s\-]'), ''));
+      final joined = text.replaceAll(RegExp(r'[\s\-]'), '');
+      if (_phoneToken.hasMatch(joined)) return true;
+      // "zero three double zero ...": the server turns the words into digits
+      if (words.length >= 3 && words.any(_zeroOrRepeat.contains) &&
+          words.every((w) => _digitWords.contains(w) || RegExp(r'^[0-9۰-۹]+$').hasMatch(w))) {
+        return true;
+      }
+      // Part of a number ("300ز", "0300 12"): still the answer, so the server can ask for all 11 digits
+      return words.length <= 4 && RegExp(r'^\+?[03۰۳]').hasMatch(joined) && _anyDigit.hasMatch(text) &&
+          !words.any((w) => _commandWords.contains(w) || _unitWords.contains(w) || _moneyWords.contains(w));
     case 'ASK_ADDRESS':
       return words.length <= 12 && !words.any((w) => _commandWords.contains(w) || _unitWords.contains(w));
     default: // ASK_OPENING_BALANCE: an amount with "udhaar hai" or "rupay" around it, or "koi udhaar nahi"

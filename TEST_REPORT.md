@@ -6,9 +6,9 @@ Date: 29 Nov 2026, rerun 8 Dec 2026 after the second to fifth voice break rounds
 
 | Test layer | Result |
 |---|---|
-| Unit and integration tests (`pytest`, backend) | **526 passed, 0 failed** |
+| Unit and integration tests (`pytest`, backend) | **570 passed, 0 failed** |
 | Code coverage of `app/services` | **91%** at the last coverage run (CI fails the build below 70%) |
-| Flutter unit and widget tests (`flutter test`) | **62 passed, 0 failed**; `flutter analyze` finds no issues (8 Dec) |
+| Flutter unit and widget tests (`flutter test`) | **68 passed, 0 failed**; `flutter analyze` finds no issues (13 Dec) |
 | Voice system (model + rules) on 152 new hand-written commands (`ml/intent_dataset/system_eval.py`) | **95.4%** right (was 92.8%) |
 | Acceptance test against the running backend (`scripts/acceptance_test.py`) | **97 passed, 0 failed, 1 manual** |
 | Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). The six phone findings and the payroll change were rechecked in the web build on 5 Dec. The 7–8 Dec changes (Reports tabs, one add button, POS search, the new Add Stock dialog) were checked in the web build at phone size on 8 Dec. |
@@ -245,6 +245,15 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
     - **What changed:** the normaliser glosses Punjabi, regional and English words ("kinni", "vikri", "bhaao", "wages", "ring") and spoken numbers to the words the model knows (`tests/test_intent_synonyms.py`, 13 tests). The app's model is now trained on every sentence pattern; its reported scores still come from a model that never saw the test patterns.
     - **Three commands the new model changed**, now handled by the rules: "paani ka bill 900" was read as a bill to print (it is an expense), "2 kilo cheeni wapas aayi" was offered as +2 kg of stock (returns are recorded from the order screen) and "2 ande do, purane toot gaye the" was refused as broken goods (it is a sale). Tests in `tests/test_voice_round2.py` (2 more, 231 in all). All 474 probe commands of the earlier rounds give the expected result.
     - **Limit:** the sets were written by the developer, so they test new phrasings, not new speakers or speech-recognition errors.
+18. **Build 7 on the phone (9 Dec 2026).** Three problems seen in the screenshots, fixed:
+    - **Cash card PKR 0 on "All Time".** Revenue, Orders and Profit followed the chosen period, but Cash was always today's server figure. Now Today shows what was received today (sales plus khata payments) and the other periods show what was paid at the sale in that period (cash and wallet sales, the paid part of partial sales). `smart_khata_app/test/period_cash_test.dart` (3).
+    - **"نیا کسٹمر ایڈ کرو" asked the phone of a customer named "ایڈ".** The command's own words (ایڈ، بناؤ، شامل، کھولو) are never the new customer's name; it now asks for the name first.
+    - **A phone answer heard as "300ز" was lost.** The app sent it as a new command, which went unknown. Now a short reply that starts like a number answers the phone question; if it is not a whole number, the server asks again for all 11 digits and keeps the question open, and a stray letter is not added to the name.
+    - **Second phone check (13 Dec):**
+      - **The Cash card's wallet sheet stopped half way up**, and its View Cashbook button was cut off and did not respond. The sheet was taller than the half screen Flutter allows by default. It now opens fully, scrolls if needed and keeps the button above the gesture bar (`test/wallet_sheet_test.dart`).
+      - **"zero three double zero ..." could not be given as the phone number.** Digits said as words are now read as the number, in English (also heard in Urdu script), Urdu and Punjabi, with "double" and "triple". Only a run of three or more number words with a zero, a double or "number" before it counts, so "do kilo cheeni do" is unchanged.
+      - **English and Punjabi** now get the same questions as Urdu: "add new customer Usman Ghani", "open a new account for Usman Ghani", "navaan gahak Usman Ghani", "نواں گاہک عثمان غنی", and "nai", "naheen", "نئیں" skip a question.
+    - Tests: `tests/test_voice_customer_details.py` (44 more) and `test/voice_reply_test.dart` (2 more). The probe rounds (474 commands) and the accuracy sets (97.4% and 95.4%) are unchanged. Not fixed: "نیا دکاندار ایڈ کرو" still goes unknown, because دکاندار can mean the shop's own supplier or a customer who is a shopkeeper.
 
 ## Not covered
 

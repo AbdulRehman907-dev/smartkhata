@@ -61,6 +61,33 @@ void main() {
       }
     });
 
+    test('a phone number said in words, in English, Urdu or Punjabi, answers the phone question', () {
+      for (final t in [
+        'zero three double zero one two three four five six seven',
+        'زیرو تھری ڈبل زیرو ون ٹو تھری فور فائیو سکس سیون',
+        'sifar teen sifar sifar ek do teen char panch chay saat',
+        'صفر تین صفر صفر ایک دو تین چار پانچ چھ سات',
+        'sifar tinn double sifar ikk do tinn chaar panj chhe satt',
+        'zero three double zero',
+        'nai', 'naheen', 'نئیں', 'کوئی نئیں',
+      ]) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isTrue, reason: t);
+      }
+      for (final t in ['do kilo cheeni do', 'teen packet doodh do']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isFalse, reason: t);
+      }
+    });
+
+    test('a phone number heard only in part still answers the phone question', () {
+      // build 7 phone: "300ز" went to the server as a new command and the question was lost
+      for (final t in ['300ز', '0300 12', '۰۳۰۰', '0300 123 45']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isTrue, reason: t);
+      }
+      for (final t in ['500 rupay', '3 kilo cheeni do', 'Ali ko 300 diye']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isFalse, reason: t);
+      }
+    });
+
     test('the address question takes an address, not a new command', () {
       for (final t in ['Main Bazar Sahiwal', 'gali 4 makaan 12', 'House 12 Street 4 Gulberg Lahore', 'مین بازار ساہیوال',
           'nahi']) {

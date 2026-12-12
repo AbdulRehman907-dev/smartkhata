@@ -37,7 +37,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 526 backend tests pass (8 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 62 Flutter tests pass and `flutter analyze` finds no issues (8 Dec). CI fails below 70% coverage of `app/services`.
+  - 570 backend tests pass (13 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 68 Flutter tests pass and `flutter analyze` finds no issues (13 Dec). CI fails below 70% coverage of `app/services`.
   - Acceptance suite: 97 of 97 checks pass (rerun 8 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
@@ -118,6 +118,9 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **New customers by voice, with their details** (details in `TEST_REPORT.md`, item 16). "naya customer Usman Ghani" now asks, one at a time, for the phone, the address and any old udhaar; "nahi" skips one, and details said at once are not asked again. Only the new app (build 7) gets the questions; older apps get the confirm card straight away. A known customer's details can be changed by voice ("Ali ka naya number 0300…", "Ali ka pata Main Bazar likho"): the card shows old → new and saves only on Confirm. Design: `docs/superpowers/specs/2026-12-08-voice-customer-details-design.md`.
 - **Four review findings fixed** (item 15): prices of NaN or Infinity from other clients are refused (422); the Add Stock dialog frees its text boxes; its choices show their whole label on a 375 px phone; the Reports cash book list shows the Pakistan date.
 - **Voice accuracy above 95%** (item 17): the whole system went from 92.8% to 95.4% on 152 new commands written before any change. The normaliser now knows Punjabi, regional and English words and spoken numbers, and the app's model is trained on every sentence pattern. Re-run with `py -3.13 ml/intent_dataset/system_eval.py`.
+
+## Done on 9–13 Dec 2026 (not released yet; needs build 8)
+- **Build 7 phone findings** (`TEST_REPORT.md`, item 18): the Cash card follows the chosen period; "نیا کسٹمر ایڈ کرو" asks for the name instead of taking ایڈ as one; a phone answer heard only in part ("300ز") is asked again for all 11 digits instead of being lost. On 13 Dec: the wallet sheet opens fully and its button works; phone numbers can be said in words ("zero three double zero ..."); English and Punjabi new-customer commands get the same questions. The server parts go live with the next push; the Cash card and the phone answer need build 8.
 
 ## Still to do
 1. **Re-test on the phones** after updating to build 7 (dashboard → Update): Add Stock prices and wallet, Reports, "naya customer …" with its questions, and from build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary, "tell me alis remaining balance"), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.

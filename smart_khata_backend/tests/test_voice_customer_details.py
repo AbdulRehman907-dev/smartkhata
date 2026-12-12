@@ -166,9 +166,114 @@ async def test_only_the_questions_the_app_can_answer_are_asked(client: AsyncClie
 
 
 @pytest.mark.asyncio
-async def test_no_name_is_still_asked_first(client: AsyncClient, owner_headers, shop):
-    res = await _say(client, owner_headers, "naya customer add karo", CAN)
+@pytest.mark.parametrize("text", ["naya customer add karo", "نیا کسٹمر ایڈ کرو", "نیا گاہک بناؤ", "نیا کسٹمر شامل کرو",
+                                  "نیا کھاتہ کھولو"])
+async def test_no_name_is_still_asked_first(client: AsyncClient, owner_headers, shop, text):
+    """On the phone (build 7) 'نیا کسٹمر ایڈ کرو' asked for the phone number of a customer named 'ایڈ' (add)."""
+    res = await _say(client, owner_headers, text, CAN)
     assert res.get("follow_up_prompt") == "ASK_NAME", res["reply"]
+
+
+@pytest.mark.parametrize("answer", ["300ز", "0300 12", "۰۳۰۰"])
+async def test_a_phone_number_not_heard_in_full_is_asked_again(client: AsyncClient, owner_headers, shop, answer):
+    """On the phone the answer to 'what is Ali's number' was heard as '300ز': it went unknown and the question was lost.
+    The app now sends it as the answer ('... number 300ز'); the server says the number was not clear and asks again."""
+    res = await _say(client, owner_headers, f"نیا کسٹمر عثمان number {answer}", CAN)
+    assert res.get("follow_up_prompt") == "ASK_PHONE" and not res.get("action_token"), res["reply"]
+    assert "0300 1234567" in res["reply"] and res["entities"]["name"] == "عثمان", res["reply"]
+
+
+SPOKEN_PHONES = [
+    "zero three double zero one two three four five six seven",          # English
+    "زیرو تھری ڈبل زیرو ون ٹو تھری فور فائیو سکس سیون",                  # English heard in Urdu script
+    "sifar teen sifar sifar ek do teen char panch chay saat",            # Roman Urdu
+    "صفر تین صفر صفر ایک دو تین چار پانچ چھ سات",                         # Urdu
+    "sifar tinn double sifar ikk do tinn chaar panj chhe satt",          # Punjabi
+    "صفر تن ڈبل صفر اک دو تن چار پنج چھ ست",                              # Punjabi (Shahmukhi)
+    "zero three double zero 1234567",                                    # words then digits
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", SPOKEN_PHONES)
+async def test_a_phone_number_said_in_words_is_the_number(client: AsyncClient, owner_headers, shop, answer):
+    """On the phone (build 7) 'zero three double zero ...' could not be given as the number."""
+    res = await _say(client, owner_headers, f"naya customer Usman Ghani number {answer}", CAN)
+    assert res["entities"]["phone"] == "03001234567", res["reply"]
+    assert res.get("follow_up_prompt") == "ASK_ADDRESS", res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["zero three double zero", "صفر تین ڈبل صفر", "sifar tinn sifar sifar"])
+async def test_part_of_a_number_said_in_words_is_asked_again(client: AsyncClient, owner_headers, shop, answer):
+    res = await _say(client, owner_headers, f"naya customer Usman Ghani number {answer}", CAN)
+    assert res.get("follow_up_prompt") == "ASK_PHONE" and "0300 1234567" in res["reply"], res["reply"]
+
+
+@pytest.mark.parametrize("text", ["Ali ko do kilo cheeni do", "teen packet doodh", "Ali ne ek hazaar diye",
+                                  "do do kilo chawal aur cheeni"])
+def test_number_words_in_other_commands_stay_words(text):
+    """Only number words said as a phone number become digits: 'do' is still 'give' and an amount stays an amount."""
+    from app.services.ai_service import _spoken_phone
+    assert _spoken_phone(text) == text
+
+
+START_LANGS = [
+    ("add new customer Usman Ghani", "Usman Ghani"),                     # English
+    ("add a new customer named Usman Ghani", "Usman Ghani"),
+    ("new customer Usman Ghani", "Usman Ghani"),
+    ("open a new account for Usman Ghani", "Usman Ghani"),
+    ("navaan gahak Usman Ghani", "Usman Ghani"),                         # Punjabi
+    ("nawan customer Usman Ghani bana do", "Usman Ghani"),
+    ("نواں گاہک عثمان غنی", "عثمان غنی"),
+    ("نواں کسٹمر عثمان غنی بناؤ", "عثمان غنی"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,name", START_LANGS)
+async def test_new_customer_questions_start_in_english_and_punjabi(client: AsyncClient, owner_headers, shop, text, name):
+    res = await _say(client, owner_headers, text, CAN)
+    assert res["intent"] == "add_customer", res["reply"]
+    assert res.get("follow_up_prompt") == "ASK_PHONE" and res["entities"]["name"] == name, res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["add new customer", "add a customer", "navaan gahak banao", "نواں گاہک بناؤ",
+                                  "نواں کھاتہ کھولو"])
+async def test_no_name_is_asked_first_in_english_and_punjabi(client: AsyncClient, owner_headers, shop, text):
+    res = await _say(client, owner_headers, text, CAN)
+    assert res.get("follow_up_prompt") == "ASK_NAME", res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start,answers", [
+    ("add new customer Usman Ghani", ("03001234567", "Main Bazar Sahiwal", "1500 rupees")),
+    ("navaan gahak Usman Ghani", ("sifar tinn sifar sifar ikk do tinn chaar panj chhe satt", "Main Bazar Sahiwal",
+                                  "1500")),
+])
+async def test_the_whole_question_round_in_english_and_punjabi(client: AsyncClient, owner_headers, shop, start, answers):
+    h, text = owner_headers, start
+    res = await _say(client, h, text, CAN)
+    for label, answer in zip(("number", "pata", "purana udhaar"), answers):
+        text += f" {label} {answer}"  # what the app sends after each answer
+        res = await _say(client, h, text, CAN)
+    assert res.get("action_token") and res.get("follow_up_prompt") is None, (text, res["reply"])
+    e = res["entities"]
+    assert (e["phone"], e["address"], e["opening_balance"]) == ("03001234567", "Main Bazar Sahiwal", 1500.0), e
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skip", ["no", "none", "nai", "naheen", "نئیں", "کوئی نئیں"])
+async def test_english_and_punjabi_no_skips_a_question(client: AsyncClient, owner_headers, shop, skip):
+    res = await _say(client, owner_headers, f"add new customer Usman Ghani number {skip}", CAN)
+    assert res.get("follow_up_prompt") == "ASK_ADDRESS" and res["entities"]["phone"] == "", res["reply"]
+
+
+@pytest.mark.parametrize("text", ["نیا کسٹمر ایڈ کرو عثمان", "نیا گاہک عثمان بناؤ"])
+def test_the_name_said_with_a_command_word_is_only_the_name(text):
+    from app.services.ai_service import _customer_details
+    assert _customer_details(text)["name"] == "عثمان"
 
 
 # ── Changing an existing customer (owner only; old udhaar never changes this way) ──

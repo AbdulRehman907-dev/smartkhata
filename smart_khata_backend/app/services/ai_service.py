@@ -377,9 +377,60 @@ def _clean_text(text: str) -> str:
     return _THOUSAND_K.sub(" hazar", t)
 
 
+# Digits said as words, as people read out a phone number ("zero three double zero ..."): English (also heard in
+# Urdu script), Urdu and Punjabi. "for", "to" and "no" are left out: they are far more often plain words.
+_DIGIT_WORDS = {w: str(d) for d, words in enumerate((
+    "zero zeero ziro sifar sifr صفر زیرو",
+    "one ek aik ik ikk ون ایک اک",
+    "two do du ٹو دو",
+    "three teen tin tinn tree تھری تین تن",
+    "four char chaar فور چار",
+    "five panch paanch panj فائیو فایو پانچ پنج",
+    "six chay chhe che chhay chhah سکس چھ چھے",
+    "seven saat sat satt سیون سات ست",
+    "eight aath ath atth ایٹ آٹھ اٹھ",
+    "nine nau nao naun نائن نو",
+)) for w in words.split()}
+_REPEAT_WORDS = {"double": 2, "dubble": 2, "ڈبل": 2, "triple": 3, "tripple": 3, "ٹرپل": 3}
+_PHONE_LEAD = {"number", "nambar", "numbr", "nmbr", "phone", "fone", "mobile", "mobail", "contact", "نمبر", "فون", "موبائل"}
+
+
+def _spoken_phone(text: str) -> str:
+    """'number zero three double zero 1234567' -> 'number 03001234567'. Only a run of three or more number words
+    with a zero, a 'double' or 'triple', or 'number' before it is a phone number: 'do kilo cheeni do' stays."""
+    toks = text.split()
+    out: List[str] = []
+    i = 0
+    while i < len(toks):
+        j, digits, lead = i, "", out[-1].lower() if out else ""
+        while j < len(toks):
+            w = toks[j].lower()
+            if w in _DIGIT_WORDS:
+                digits += _DIGIT_WORDS[w]
+            elif w in _REPEAT_WORDS and j + 1 < len(toks) and toks[j + 1].lower() in _DIGIT_WORDS:
+                digits += _DIGIT_WORDS[toks[j + 1].lower()] * _REPEAT_WORDS[w]
+                j += 1
+            elif w.isdigit() and w.isascii() and j > i:
+                digits += w
+            else:
+                break
+            j += 1
+        words = toks[i:j]
+        spoken = [w for w in words if not w.isdigit()]
+        if len(words) >= 3 and len(spoken) >= 2 and (
+                lead in _PHONE_LEAD or any(_DIGIT_WORDS.get(w.lower()) == "0" or w.lower() in _REPEAT_WORDS
+                                           for w in words)):
+            out.append(digits)
+            i = j
+        else:
+            out.append(toks[i])
+            i += 1
+    return " ".join(out) if out != toks else text
+
+
 def _normalize_phones(text: str) -> str:
-    """'+92 300 1234567', '0300-1234567' -> '03001234567', one token."""
-    return _PHONE.sub(lambda m: f"03{m.group(1)[1:]}{m.group(2)}", text)
+    """'+92 300 1234567', '0300-1234567', 'zero three double zero ...' -> '03001234567', one token."""
+    return _PHONE.sub(lambda m: f"03{m.group(1)[1:]}{m.group(2)}", _spoken_phone(text))
 
 
 def _prep(text: str) -> str:
@@ -1061,7 +1112,7 @@ _OPENING_LABELS = set("udhaar udhar ادھار baqaya bakaya baqaaya بقایا 
 _OPENING_MODIFIERS = set("purana purani puraana pehle pehla pehlay pichla pichhla پرانا پرانی پہلے پچھلا".split())
 _LIMIT_LABELS = set("limit limt hadd حد لمٹ لیمٹ".split())
 _NAME_LABELS = set("naam name named called نام".split())
-_SKIP_WORDS = set("nahi nahin nhi nahee no none skip koi نہیں نہی کوئی".split())
+_SKIP_WORDS = set("nahi nahin nhi nahee naheen nai no none skip koi نہیں نہی نئیں کوئی".split())  # nai, نئیں: Punjabi
 _LIMIT_OFF = set("khatam hata hatao hatado remove ختم ہٹا ہٹاؤ".split())  # "limit khatam kar do": no limit
 _CUSTOMER_NOUNS = set("customer customers costumer gahak gaahak grahak کسٹمر گاہک".split())
 _KIND_WORDS = {"farmer": "zamindar zamindaar zamidar kisan kissan farmer زمیندار کسان",
@@ -1074,10 +1125,12 @@ _ADDRESS_EDGE = set("hai he ہے ka ki ke کا کی کے likh likho likhdo do ka
                     "rehte رہتا رہتی رہتے".split())
 _NOT_A_NAME = (_CUSTOMER_NOUNS | _SKIP_WORDS | _ADDRESS_LABELS | _OPENING_LABELS | _OPENING_MODIFIERS | _LIMIT_LABELS
                | _NAME_LABELS | _LIMIT_OFF | set(_KIND_OF) | _PRONOUNS | set("ہول سیلر rehta rehti rehte".split()))
-_NEW_ADJ = set("naya nayi naye new nawan nawi نیا نئی نئے".split())
+_NEW_ADJ = set("naya nayi naye new nawan nawi navaan nawaan navan navi نیا نئی نئے نواں نویں نوی".split())
 _KHATA_NOUNS = set("khata khaata account کھاتہ کھاتا".split())
 _OPEN_WORDS = set("kholo khol kholna kholdo open کھولو کھول".split())
-_ADD_WORDS = set("add shamil register banao bana banana darj create daalo dalo شامل بناؤ بنا درج".split())
+_ADD_WORDS = set("add shamil register banao bana banana darj create daalo dalo شامل بناؤ بنا درج ایڈ اڈ".split())
+# "نیا کسٹمر ایڈ کرو", "نیا گاہک بناؤ": the command's own words are never the new customer's name (build 7 phone)
+_NOT_A_NAME |= _ADD_WORDS | _OPEN_WORDS | _NEW_ADJ | _KHATA_NOUNS | set("for a an the of with please plz".split())  # "open a new account for Usman"
 
 
 def _says_new_customer(tokens: List[str], someone_known: bool = False) -> bool:
@@ -1216,8 +1269,9 @@ def _customer_details(text: str) -> Dict[str, Any]:
                 break
             after_label.append(j)
         name = _name_from_tokens([raw[j] for j in after_label if low[j] not in _NOT_A_NAME])
-    if len(name) < 2:
-        name = _name_from_tokens([raw[j] for j in range(n) if j not in used and low[j] not in _NOT_A_NAME])
+    if len(name) < 2:  # a lone Urdu letter is never a name: "number 300ز" (speech recognition) leaves 'ز'
+        name = _name_from_tokens([raw[j] for j in range(n) if j not in used and low[j] not in _NOT_A_NAME
+                                  and not (len(raw[j]) == 1 and _is_urdu(raw[j]))])
     out["name"] = name
     return out
 
@@ -1905,6 +1959,14 @@ async def _add_customer(cmd: _Cmd) -> Dict[str, Any]:
         ("ASK_OPENING_BALANCE", "opening_balance",
          f"کیا {name} کا پہلے سے ادھار ہے؟ کتنا؟ {skip} (Does {name} already owe you money? How much? Say 'nahi' if not.)"),
     )
+    toks = cmd.tokens
+    heard_part = said["phone"] is None and any(  # "number 300ز": digits after 'number' that are not a whole number
+        t in _PHONE_WORDS and i + 1 < len(toks) and re.search(r"\d", toks[i + 1])
+        for i, t in enumerate(toks))
+    if heard_part and "ASK_PHONE" in cmd.can_answer:
+        return _result(intent, f"📞 {name} کا نمبر پورا سمجھ نہیں آیا۔ گیارہ ہندسے بولیں، جیسے 0300 1234567، یا 'نہیں' کہیں۔ "
+                               f"(The number was not clear: say all 11 digits, like 0300 1234567, or 'nahi'.)",
+                       entities, follow_up_prompt="ASK_PHONE")
     for kind, detail, question in questions:
         if said[detail] is None and kind in cmd.can_answer:
             return _result(intent, question, entities, follow_up_prompt=kind)

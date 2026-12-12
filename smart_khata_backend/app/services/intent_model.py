@@ -54,7 +54,8 @@ _GLOSS.update({
     "kinna": "kitna", "kinni": "kitna", "kinne": "kitna", "vikri": "sale", "vich": "mein",
     "ditte": "diye", "dite": "diye", "dita": "diya", "ditta": "diya", "deyo": "do", "ajj": "aaj",
     "hor": "aur", "pao": "daalo", "mukk": "khatam", "mukan": "khatam", "mukkan": "khatam",
-    "vekhao": "dikhao", "tankhah": "tankhwah", "nawa": "naya", "nawi": "nayi", "kehdi": "kaunsi",
+    "vekhao": "dikhao", "tankhah": "tankhwah", "nawa": "naya", "nawi": "nayi", "nawan": "naya", "navaan": "naya",
+    "nawaan": "naya", "navan": "naya", "نواں": "naya", "نویں": "nayi", "kehdi": "kaunsi",
     "sunehra": "message", "pye": "para", "pare": "para", "pari": "para", "pya": "para",
     "vadha": "barha", "vech": "becho", "vecho": "becho", "kiddan": "kaise",
     # Roman Urdu spellings and synonyms
