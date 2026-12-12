@@ -227,6 +227,7 @@ for _urdu, _romans in _NAME_SPELLINGS.items():
     for _r in _romans.split():
         _NAME_CANON.setdefault(_r, _urdu)
 _NAME_STOP = set("ne ko ka ki ke se mein main par pe aur sahab sahib saab sb bhai ji jee wala wali wale mr mrs "
+                 "da di dey دا دی دے "  # Punjabi ka/ki/ke: "Usman da khaata"
                  "صاحب بھائی جی والا والی والے نے کو کا کی کے سے میں پر اور".split())
 # Name words that are also everyday words ("3 din pehle" = 3 days ago): they count only in a full name.
 _WEAK_NAME_WORDS = {"دین"}
@@ -247,7 +248,7 @@ _TO_WORDS = {"ko", "کو"}
 # Words dropped when reading a new customer's or product's name from a command.
 _FILLER_WORDS = set(
     "add karo kardo kar do de dein dena shamil banao bana banana likho daalo dalo naya nayi new customer khata "
-    "product item supplier dealer wholesaler ko ne ka ki ke se mein main par pe aur hai wala wali qeemat keemat qimat "
+    "product item supplier dealer wholesaler ko ne ka ki ke da di dey دا دی دے se mein main par pe aur hai wala wali qeemat keemat qimat "
     "price rate rupay rupees rupaye rs paise paisay number phone fone mobile diye diya ada bheje payment kholo kholna "
     "khol open account register karna karen karein kijiye please plz zara ji jee sahab bhai naam name cheez saman "
     "samaan maal list store dukan shop fi per jiska jiski jinka jinki jis jo named called a an the bill bil note "
@@ -1125,7 +1126,7 @@ _ADDRESS_EDGE = set("hai he ہے ka ki ke کا کی کے likh likho likhdo do ka
                     "rehte رہتا رہتی رہتے".split())
 _NOT_A_NAME = (_CUSTOMER_NOUNS | _SKIP_WORDS | _ADDRESS_LABELS | _OPENING_LABELS | _OPENING_MODIFIERS | _LIMIT_LABELS
                | _NAME_LABELS | _LIMIT_OFF | set(_KIND_OF) | _PRONOUNS | set("ہول سیلر rehta rehti rehte".split()))
-_NEW_ADJ = set("naya nayi naye new nawan nawi navaan nawaan navan navi نیا نئی نئے نواں نویں نوی".split())
+_NEW_ADJ = set("naya nayi naye new nawan nawi navaan nawaan navan navi نیا نئی نئے نواں نویں نوی نیو".split())  # نیو: English "new" heard in Urdu script
 _KHATA_NOUNS = set("khata khaata account کھاتہ کھاتا".split())
 _OPEN_WORDS = set("kholo khol kholna kholdo open کھولو کھول".split())
 _ADD_WORDS = set("add shamil register banao bana banana darj create daalo dalo شامل بناؤ بنا درج ایڈ اڈ".split())

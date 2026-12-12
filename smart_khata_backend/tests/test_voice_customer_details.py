@@ -227,6 +227,9 @@ START_LANGS = [
     ("nawan customer Usman Ghani bana do", "Usman Ghani"),
     ("نواں گاہک عثمان غنی", "عثمان غنی"),
     ("نواں کسٹمر عثمان غنی بناؤ", "عثمان غنی"),
+    ("ایڈ نیو کسٹمر عثمان غنی", "عثمان غنی"),                           # English "new" heard in Urdu script
+    ("Usman Ghani da navaan khaata khol do", "Usman Ghani"),            # Punjabi "da" (of) is not the name
+    ("عثمان غنی دا نواں کھاتہ کھولو", "عثمان غنی"),
 ]
 
 
