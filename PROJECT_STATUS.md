@@ -37,7 +37,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - All functional requirements FR-01 to FR-16 implemented: sales, khata, returns, suppliers (deliveries, payments, history), cash book, attendance, payroll, employees and logins, reports, forecast, backup and restore, offline sync, voice commands with confirmation, and APK updates with a checksum.
 - Change-password option for owner and employee.
 - Tests:
-  - 570 backend tests pass (13 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 68 Flutter tests pass and `flutter analyze` finds no issues (13 Dec). CI fails below 70% coverage of `app/services`.
+  - 575 backend tests pass (13 Dec 2026; coverage of `app/services` was 91% at the last coverage run); 73 Flutter tests pass and `flutter analyze` finds no issues (13 Dec). CI fails below 70% coverage of `app/services`.
   - Acceptance suite: 97 of 97 checks pass (rerun 8 Dec 2026) (`scripts/acceptance_test.py --base http://127.0.0.1:8000`, with `backend-memory` running). Run it against an in-memory backend, not Atlas.
 - The bugs found during testing are listed in `TEST_REPORT.md`, and all are fixed.
 - Unused packages removed (`connectivity_plus`, `passlib`).
@@ -120,7 +120,12 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **Voice accuracy above 95%** (item 17): the whole system went from 92.8% to 95.4% on 152 new commands written before any change. The normaliser now knows Punjabi, regional and English words and spoken numbers, and the app's model is trained on every sentence pattern. Re-run with `py -3.13 ml/intent_dataset/system_eval.py`.
 
 ## Done on 9–13 Dec 2026 (not released yet; needs build 8)
-- **Build 7 phone findings** (`TEST_REPORT.md`, item 18): the Cash card follows the chosen period; "نیا کسٹمر ایڈ کرو" asks for the name instead of taking ایڈ as one; a phone answer heard only in part ("300ز") is asked again for all 11 digits instead of being lost. On 13 Dec: the wallet sheet opens fully and its button works; phone numbers can be said in words ("zero three double zero ..."); English and Punjabi new-customer commands get the same questions. The server parts go live with the next push; the Cash card and the phone answer need build 8.
+- **Build 7 phone findings** (`TEST_REPORT.md`, item 18): the Cash card follows the chosen period; "نیا کسٹمر ایڈ کرو" asks for the name instead of taking ایڈ as one; a phone answer heard only in part ("300ز") is asked again for all 11 digits instead of being lost. On 13 Dec: the wallet sheet opens fully and its button works; phone numbers can be said in words ("zero three double zero ..."); English and Punjabi new-customer commands get the same questions. The dashboard's This Week, This Month and All Time cards use the server's totals, so every order counts, not only the latest 100 (`TEST_REPORT.md`, item 19). The server parts go live with the next push; the Cash card and the phone answer need build 8.
+
+## Demo stores in the live database (13 Dec 2026)
+- Five stores were added to Atlas for the SRS/SDD demo, each its own account: Bismillah Kiryana Store and Al-Rehman Kiryana (Sahiwal), Madina General Store (Faisalabad), and two agricultural supply shops, Kissan Zarai Markaz (Sahiwal) and Pak Zarai Store (Faisalabad). They hold 14 to 28 products with Urdu names, suppliers and purchase orders, customers of every type with khata, staff with attendance and a paid November payroll, expenses, returns and 60 days of orders (2,357 in all) for the restock forecast.
+- Made by `smart_khata_backend/scripts/seed_stores.py`: the stores are built in memory through the server's own API, one simulated day at a time, then copied to Atlas. `--remove` deletes them again (every seeded shop is tagged `srs-demo-5-stores`); the Tariq demo store is not touched. Test: `tests/test_seed_stores.py`.
+- Owner and staff logins are in `smart_khata_backend/scripts/seed_logins.local.txt`, which git ignores.
 
 ## Still to do
 1. **Re-test on the phones** after updating to build 7 (dashboard → Update): Add Stock prices and wallet, Reports, "naya customer …" with its questions, and from build 6: PDF receipt, monthly statement, voice ("500 کے چاول", "record do", "Ali ka khata batao", salary, "tell me alis remaining balance"), the six phone findings, Payroll PAY per salary, partners, recovery code, printer, offline sync.

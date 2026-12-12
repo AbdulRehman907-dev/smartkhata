@@ -6,9 +6,9 @@ Date: 29 Nov 2026, rerun 8 Dec 2026 after the second to fifth voice break rounds
 
 | Test layer | Result |
 |---|---|
-| Unit and integration tests (`pytest`, backend) | **570 passed, 0 failed** |
+| Unit and integration tests (`pytest`, backend) | **575 passed, 0 failed** |
 | Code coverage of `app/services` | **91%** at the last coverage run (CI fails the build below 70%) |
-| Flutter unit and widget tests (`flutter test`) | **68 passed, 0 failed**; `flutter analyze` finds no issues (13 Dec) |
+| Flutter unit and widget tests (`flutter test`) | **73 passed, 0 failed**; `flutter analyze` finds no issues (13 Dec) |
 | Voice system (model + rules) on 152 new hand-written commands (`ml/intent_dataset/system_eval.py`) | **95.4%** right (was 92.8%) |
 | Acceptance test against the running backend (`scripts/acceptance_test.py`) | **97 passed, 0 failed, 1 manual** |
 | Walkthrough of the Flutter app in a browser (owner and employee) | All screens tested worked. Two small display issues were fixed (see below). The six phone findings and the payroll change were rechecked in the web build on 5 Dec. The 7–8 Dec changes (Reports tabs, one add button, POS search, the new Add Stock dialog) were checked in the web build at phone size on 8 Dec. |
@@ -252,8 +252,9 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
     - **Second phone check (13 Dec):**
       - **The Cash card's wallet sheet stopped half way up**, and its View Cashbook button was cut off and did not respond. The sheet was taller than the half screen Flutter allows by default. It now opens fully, scrolls if needed and keeps the button above the gesture bar (`test/wallet_sheet_test.dart`).
       - **"zero three double zero ..." could not be given as the phone number.** Digits said as words are now read as the number, in English (also heard in Urdu script), Urdu and Punjabi, with "double" and "triple". Only a run of three or more number words with a zero, a double or "number" before it counts, so "do kilo cheeni do" is unchanged.
-      - **English and Punjabi** now get the same questions as Urdu: "add new customer Usman Ghani", "open a new account for Usman Ghani", "navaan gahak Usman Ghani", "نواں گاہک عثمان غنی", and "nai", "naheen", "نئیں" skip a question.
-    - Tests: `tests/test_voice_customer_details.py` (44 more) and `test/voice_reply_test.dart` (2 more). The probe rounds (474 commands) and the accuracy sets (97.4% and 95.4%) are unchanged. Not fixed: "نیا دکاندار ایڈ کرو" still goes unknown, because دکاندار can mean the shop's own supplier or a customer who is a shopkeeper.
+      - **English and Punjabi** now get the same questions as Urdu: "add new customer Usman Ghani", "open a new account for Usman Ghani", "navaan gahak Usman Ghani", "نواں گاہک عثمان غنی", and "nai", "naheen", "نئیں" skip a question. Whole conversations in each language were run through the server; they found two more name errors, now fixed: "ایڈ نیو کسٹمر عثمان غنی" (English "new" heard in Urdu script) and "Usman Ghani da navaan khaata khol do" (Punjabi "da", of) no longer put those words in the name.
+    - Tests: `tests/test_voice_customer_details.py` (47 more) and `test/voice_reply_test.dart` (2 more). The probe rounds (474 commands) and the accuracy sets (97.4% and 95.4%) are unchanged. Not fixed: "نیا دکاندار ایڈ کرو" still goes unknown, because دکاندار can mean the shop's own supplier or a customer who is a shopkeeper.
+19. **Dashboard period cards with a busy store (13 Dec 2026).** After five demo stores with 60 days of orders were added (`scripts/seed_stores.py`), This Week, This Month and All Time showed only the latest 100 orders, which the order list returns: Madina General Store (about 100 orders a week) showed one week as All Time. The cards now show the server's report for the period, which counts every order; the report also gives the order count and what was paid at the sale. Offline, or for staff, the cards still add up the orders on the phone. Tests: `tests/test_period_totals.py` (150 orders), `tests/test_seed_stores.py`, `smart_khata_app/test/dashboard_period_test.dart` (fails without the fix) and `test/period_cash_test.dart` (4 more).
 
 ## Not covered
 

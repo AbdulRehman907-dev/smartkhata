@@ -24,4 +24,21 @@ void main() {
   test('no orders means nothing received', () {
     expect(paidAtSale(const []), 0);
   });
+
+  // The period cards ask the server for these Pakistan dates, so every order counts, not only the latest 100.
+  group('dates of a dashboard period', () {
+    final at = DateTime.utc(2026, 12, 12, 20, 30); // 01:30 on 13 Dec in Pakistan
+    test('this week is the last 7 Pakistan days', () {
+      expect(periodDates('This Week', at), (start: '2026-12-07', end: '2026-12-13'));
+    });
+    test('this month starts on the 1st', () {
+      expect(periodDates('This Month', at), (start: '2026-12-01', end: '2026-12-13'));
+    });
+    test('all time starts before any shop', () {
+      expect(periodDates('All Time', at), (start: '2000-01-01', end: '2026-12-13'));
+    });
+    test('today uses the dashboard figures', () {
+      expect(periodDates('Today', at), isNull);
+    });
+  });
 }

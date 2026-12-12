@@ -46,6 +46,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _storeName = 'Smart Khata Store';
   int _currentNavIndex = 0;
   String _selectedPeriod = 'Today'; // 'Today', 'This Week', 'This Month', 'All Time'
+  // The server's totals for the chosen period: every order counts, not only the latest 100 the list returns
+  Map<String, dynamic>? _periodSummary;
+  String? _summaryPeriod;
   int _totalProducts = 0;
   int _lowStockCount = 0;
 
@@ -109,6 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           _isLoading = false;
         });
+        _loadPeriodSummary();
       }
     } catch (_) {
       // Offline fallback: populate dashboard KPI cards from SQLite cache
@@ -274,6 +278,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _loadPeriodSummary() async {
+    final period = _selectedPeriod;
+    final dates = periodDates(period, DateTime.now());
+    if (dates == null || _userRole != 'owner') return; // reports are owner-only (SRS 2.4)
+    try {
+      final data = await ApiClient().get('/reports/summary?start_date=${dates.start}&end_date=${dates.end}');
+      if (mounted && data is Map && data['order_count'] != null && period == _selectedPeriod) {
+        setState(() {
+          _periodSummary = Map<String, dynamic>.from(data);
+          _summaryPeriod = period;
+        });
+      }
+    } catch (_) {
+      // Offline or an older server: the cards add up the orders loaded on the phone
+    }
+  }
+
+  Map<String, dynamic>? get _summary => _summaryPeriod == _selectedPeriod ? _periodSummary : null;
+
   // ── Compute Orders for Active Period ──────────────────────────────────────
   List<dynamic> _getOrdersForPeriod() {
     final now = DateTime.now();
@@ -309,6 +332,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   double _getPeriodRevenue() {
+    final s = _summary;
+    if (s != null) return (s['total_revenue'] ?? 0).toDouble();
     if (_selectedPeriod == 'Today') {
       final todayRev = (_metrics?['today_revenue'] ?? 0.0).toDouble();
       if (todayRev > 0) return todayRev;
@@ -325,6 +350,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   double _getPeriodProfit() {
+    final s = _summary;
+    if (s != null) return (s['gross_profit'] ?? 0).toDouble();
     if (_selectedPeriod == 'Today') {
       final todayProf = (_metrics?['today_profit'] ?? 0.0).toDouble();
       if (todayProf > 0) return todayProf;
@@ -350,6 +377,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   int _getPeriodOrderCount() {
+    final s = _summary;
+    if (s != null) return (s['order_count'] as num).toInt();
     if (_selectedPeriod == 'Today') {
       final count = _metrics?['order_count'];
       if (count != null && count > 0) return count as int;
@@ -1003,7 +1032,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Today: the server's figure (sales plus khata payments). Other periods: what was paid at the sale.
     final isToday = _selectedPeriod == 'Today';
     final cashCollected =
-        isToday ? (_metrics?['cash_collected'] ?? 0.0).toDouble() : paidAtSale(_getOrdersForPeriod());
+        isToday ? (_metrics?['cash_collected'] ?? 0.0).toDouble()
+            : (_summary?['paid_at_sale'] as num?)?.toDouble() ?? paidAtSale(_getOrdersForPeriod());
     final growth = _getPeriodGrowth();
     final orderCount = _getPeriodOrderCount();
     final totalProducts = _totalProducts;
@@ -1162,6 +1192,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         initialValue: _selectedPeriod,
                                         onSelected: (val) {
                                           setState(() => _selectedPeriod = val);
+                                          _loadPeriodSummary();
                                         },
                                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                         itemBuilder: (ctx) => [

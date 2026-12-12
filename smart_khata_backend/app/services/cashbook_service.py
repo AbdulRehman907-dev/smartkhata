@@ -304,5 +304,7 @@ async def get_financial_summary(start_date: str, end_date: str) -> Dict[str, Any
         "gross_profit": round(gross_profit, 2),
         "total_expenses": round(total_expenses, 2),
         "net_profit": round(net_profit, 2),
-        "wallet_balances": ledger_info.get("wallet_balances", {})
+        "wallet_balances": ledger_info.get("wallet_balances", {}),
+        "order_count": len(orders),
+        "paid_at_sale": round(sum(_num(o.get("amount_paid_now")) for o in orders), 2),
     }

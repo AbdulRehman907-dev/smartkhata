@@ -387,6 +387,8 @@ class FinancialReportResponse(ApiModel):
     net_profit: float
     total_returns: float = 0.0
     wallet_balances: Dict[str, float]
+    order_count: int = 0  # every order in the period (the dashboard's period cards)
+    paid_at_sale: float = 0.0  # cash and wallet sales, and the paid part of partial sales
 
 # Restock Forecast
 class ForecastItem(ApiModel):
