@@ -127,3 +127,6 @@ CLAUDE.local.md
 
 # Personal reports and notes kept out of the repository
 Smart_Khata_Session_Report.docx
+
+# Demo store logins written by smart_khata_backend/scripts/seed_stores.py
+seed_logins.local.txt
