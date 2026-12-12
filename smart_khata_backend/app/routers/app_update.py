@@ -24,8 +24,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "نیا ورژن! کیش کارڈ اب منتخب مدت کے مطابق، والٹ کی فہرست پوری کھلتی ہے، اور فون نمبر الفاظ میں بھی بولا جا سکتا ہے (زیرو تھری ڈبل زیرو)۔ نیا گاہک انگریزی اور پنجابی میں بھی۔"
-    release_notes_en: str = "The Cash card follows the period you pick, the wallet list opens fully, phone numbers can be said in words (zero three double zero), and new customers work in English and Punjabi too."
+    release_notes_ur: str = "نیا ورژن! ڈیش بورڈ پر ہفتے، مہینے اور مکمل حساب میں ہر فروخت شامل، کیش کارڈ اب منتخب مدت کے مطابق، والٹ کی فہرست پوری کھلتی ہے، اور فون نمبر الفاظ میں بھی بولا جا سکتا ہے (زیرو تھری ڈبل زیرو)۔ نیا گاہک انگریزی اور پنجابی میں بھی۔"
+    release_notes_en: str = "Dashboard totals for the week, month and all time count every sale, the Cash card follows the period you pick, the wallet list opens fully, phone numbers can be said in words (zero three double zero), and new customers work in English and Punjabi too."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="نیا ورژن! کیش کارڈ اب منتخب مدت کے مطابق، والٹ کی فہرست پوری کھلتی ہے، اور فون نمبر الفاظ میں بھی بولا جا سکتا ہے (زیرو تھری ڈبل زیرو)۔ نیا گاہک انگریزی اور پنجابی میں بھی۔",
-        release_notes_en="The Cash card follows the period you pick, the wallet list opens fully, phone numbers can be said in words (zero three double zero), and new customers work in English and Punjabi too.",
+        release_notes_ur="نیا ورژن! ڈیش بورڈ پر ہفتے، مہینے اور مکمل حساب میں ہر فروخت شامل، کیش کارڈ اب منتخب مدت کے مطابق، والٹ کی فہرست پوری کھلتی ہے، اور فون نمبر الفاظ میں بھی بولا جا سکتا ہے (زیرو تھری ڈبل زیرو)۔ نیا گاہک انگریزی اور پنجابی میں بھی۔",
+        release_notes_en="Dashboard totals for the week, month and all time count every sale, the Cash card follows the period you pick, the wallet list opens fully, phone numbers can be said in words (zero three double zero), and new customers work in English and Punjabi too.",
         file_size_mb=size_mb,
         is_critical=False
     )
