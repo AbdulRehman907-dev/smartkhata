@@ -36,7 +36,7 @@ class AppUpdateManager {
 
       if (serverVersionCode > AppConstants.appVersionCode) {
         if (!context.mounted) return;
-        _showUpdateDialog(
+        showUpdateDialog(
           context,
           serverVersion: serverVersion,
           serverVersionCode: serverVersionCode,
@@ -70,7 +70,8 @@ class AppUpdateManager {
     }
   }
 
-  static void _showUpdateDialog(
+  @visibleForTesting
+  static void showUpdateDialog(
     BuildContext context, {
     required String serverVersion,
     required int serverVersionCode,
@@ -84,6 +85,7 @@ class AppUpdateManager {
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         backgroundColor: AppConstants.surfaceWhite,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
@@ -118,7 +120,10 @@ class AppUpdateManager {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -132,7 +137,6 @@ class AppUpdateManager {
                     style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 13, color: AppConstants.deepEmerald),
                   ),
                 ),
-                const SizedBox(width: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(

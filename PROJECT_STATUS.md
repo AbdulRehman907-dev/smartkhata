@@ -48,7 +48,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
 - **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
 - **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
-- **Current version:** 1.0.0 (build 7, released 8 Dec 2026; build 6 was 5 Dec). Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
+- **Current version:** 1.0.0 (build 9, released 14 Dec 2026; build 8 was 13 Dec, build 7 was 8 Dec). Build 9: the update dialog fits small screens (the size badge wraps; the dialog scrolls); phones on build 8 or older still draw the old dialog when offered build 9. Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
 - `flutter install` uninstalls first and wipes the phone's local data; use `adb install -r <apk>` to update a plugged-in phone and keep its data.
 
 ## Done on 30 Nov 2026
@@ -119,7 +119,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **Four review findings fixed** (item 15): prices of NaN or Infinity from other clients are refused (422); the Add Stock dialog frees its text boxes; its choices show their whole label on a 375 px phone; the Reports cash book list shows the Pakistan date.
 - **Voice accuracy above 95%** (item 17): the whole system went from 92.8% to 95.4% on 152 new commands written before any change. The normaliser now knows Punjabi, regional and English words and spoken numbers, and the app's model is trained on every sentence pattern. Re-run with `py -3.13 ml/intent_dataset/system_eval.py`.
 
-## Done on 9–13 Dec 2026 (not released yet; needs build 8)
+## Done on 9–13 Dec 2026 (released in build 8)
 - **Build 7 phone findings** (`TEST_REPORT.md`, item 18): the Cash card follows the chosen period; "نیا کسٹمر ایڈ کرو" asks for the name instead of taking ایڈ as one; a phone answer heard only in part ("300ز") is asked again for all 11 digits instead of being lost. On 13 Dec: the wallet sheet opens fully and its button works; phone numbers can be said in words ("zero three double zero ..."); English and Punjabi new-customer commands get the same questions. The dashboard's This Week, This Month and All Time cards use the server's totals, so every order counts, not only the latest 100 (`TEST_REPORT.md`, item 19). The server parts go live with the next push; the Cash card and the phone answer need build 8.
 
 ## Demo stores in the live database (13 Dec 2026)
