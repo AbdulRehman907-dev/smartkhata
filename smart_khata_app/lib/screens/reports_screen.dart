@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/pk_time.dart';
+import '../core/stock_rules.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -407,7 +408,7 @@ class _ReportsScreenState extends State<ReportsScreen> with SingleTickerProvider
           child: ListTile(
             title: Text(f['product_name'] ?? 'Product', style: const TextStyle(color: AppConstants.charcoal, fontWeight: FontWeight.bold)),
             subtitle: Text(
-              'Stock: ${f['current_stock']} | 7-Day Demand: ${f['predicted_7day_demand']}',
+              'Stock: ${formatQty((f['current_stock'] as num?) ?? 0)} | 7-Day Demand: ${formatQty((f['predicted_7day_demand'] as num?) ?? 0)}',
               style: const TextStyle(color: AppConstants.textMuted, fontSize: 12),
             ),
             trailing: needsRestock

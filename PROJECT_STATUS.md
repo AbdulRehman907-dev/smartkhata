@@ -5,11 +5,11 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 ## What the project is
 - **Backend:** FastAPI on Python 3.13 (`py -3.13`), using MongoDB Atlas through Motor. Each shop's data is kept separate, writes use database transactions, and logins use JWT.
 - **App:** Flutter. Android uses an offline SQLite store; the web build is for local testing.
-- **Requirement documents:** `C:\Users\aar25\Desktop\docs`
+- **Requirement documents:** `C:\Users\aar25\Desktop\docs\after changes`
   - Scope: `Scopee.docx` (v1.1)
   - SRS: `SRS_revised.docx` (v1.2)
   - SDD: `SDD_revised_short.docx` (v1.2)
-  - Each has a matching PDF.
+  - Each has a matching PDF in `C:\Users\aar25\Desktop\docs`.
 - **Test results:** see `TEST_REPORT.md`.
 
 ## How to run locally
@@ -48,7 +48,7 @@ Last updated: 8 Dec 2026 · Branch: `feat/voice-model-and-srs-gaps`, kept equal 
 - **App updates:** the APK in `smart_khata_backend/app/static/smart_khata.apk` is what phones download. The dashboard checks `/api/app/version` on open and offers the update; users tap Update and Install. Download page for new users: https://smartkhata-api-fyp.onrender.com/download
 - **To release:** bump `smart_khata_app/pubspec.yaml` (`x.y.z+N`), `AppConstants.appVersion` / `appVersionCode`, and the `APP_VERSION_NAME` / `APP_VERSION_CODE` defaults in `app/config.py` together; update the release notes in `app/routers/app_update.py`; run `flutter build apk --release`; copy the APK to `app/static/smart_khata.apk`; push to `main`.
 - **Signing key:** every APK is signed with `C:\Users\aar25\.android\debug.keystore` (SHA-256 starts 6E:5E:28:88). Backup with restore notes: `C:\Users\aar25\OneDrive\SmartKhata_Signing_Key\`. Without it, installed apps cannot be updated.
-- **Current version:** 1.0.0 (build 9, released 14 Dec 2026; build 8 was 13 Dec, build 7 was 8 Dec). Build 9: the update dialog fits small screens (the size badge wraps; the dialog scrolls); phones on build 8 or older still draw the old dialog when offered build 9. Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
+- **Current version:** 1.0.0 (build 10, released 14 Dec 2026; build 9 was also 14 Dec, build 8 was 13 Dec). Build 10: stock quantities are rounded for display (`formatQty` in `core/stock_rules.dart`: 0.9000000000000057 shows as 0.9) in Inventory, New Sale, the AI forecast and the supplier list. Build 9: the update dialog fits small screens (the size badge wraps; the dialog scrolls); phones on build 8 or older still draw the old dialog when offered build 9. Until the Play Store release every APK is named 1.0.0; only the build number goes up (Android refuses an update whose build number is not higher). Earlier builds 2 to 4 were named 1.0.1 to 1.0.3.
 - `flutter install` uninstalls first and wipes the phone's local data; use `adb install -r <apk>` to update a plugged-in phone and keep its data.
 
 ## Done on 30 Nov 2026

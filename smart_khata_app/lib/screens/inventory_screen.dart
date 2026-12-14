@@ -450,7 +450,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16, color: AppConstants.charcoal),
                       ),
                       Text(
-                        'Category: ${product.category} • Current Stock: ${product.currentStock} ${product.unit}',
+                        'Category: ${product.category} • Current Stock: ${formatQty(product.currentStock)} ${product.unit}',
                         style: GoogleFonts.inter(color: AppConstants.textMuted, fontSize: 13),
                       ),
                     ],
@@ -821,7 +821,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
-                                        '${p.currentStock} ${p.unit}',
+                                        '${formatQty(p.currentStock)} ${p.unit}',
                                         style: GoogleFonts.inter(
                                           color: isOut || isLow ? AppConstants.alertRed : AppConstants.charcoal,
                                           fontWeight: FontWeight.bold,
@@ -1083,7 +1083,7 @@ class _StockAdjustmentDialogState extends State<_StockAdjustmentDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Current Stock: ${product.currentStock} ${product.unit}',
+              'Current Stock: ${formatQty(product.currentStock)} ${product.unit}',
               style: GoogleFonts.inter(color: AppConstants.deepEmerald, fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const SizedBox(height: 14),

@@ -412,7 +412,7 @@ class _PosScreenState extends State<PosScreen> {
                             child: Text(
                               isOutOfStock(prod)
                                   ? 'Rs. ${prod.sellingPrice} | Out of stock'
-                                  : 'Rs. ${prod.sellingPrice} | Stock: ${prod.currentStock} ${prod.unit}',
+                                  : 'Rs. ${prod.sellingPrice} | Stock: ${formatQty(prod.currentStock)} ${prod.unit}',
                               style: TextStyle(
                                   color: isOutOfStock(prod) ? AppConstants.alertRed : AppConstants.textMuted, fontSize: 13),
                             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/stock_rules.dart';
 
 /// Suppliers & purchases (SRS UC-02, FR-02): suppliers with what is owed to
 /// them, recording deliveries (stock + buying price + cash book) and paying
@@ -113,7 +114,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                   initialValue: productId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Product'),
-                  items: products.map((p) => DropdownMenuItem(value: p['id'] as String, child: Text('${p['name']} (stock ${p['current_stock']})'))).toList(),
+                  items: products.map((p) => DropdownMenuItem(value: p['id'] as String, child: Text('${p['name']} (stock ${formatQty((p['current_stock'] as num?) ?? 0)})'))).toList(),
                   onChanged: (v) => setD(() {
                     productId = v;
                     cost.text = '${products.firstWhere((p) => p['id'] == v)['buying_price'] ?? ''}';

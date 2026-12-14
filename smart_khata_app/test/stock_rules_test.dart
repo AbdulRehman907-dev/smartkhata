@@ -47,4 +47,13 @@ void main() {
       expect(applyStockFilter(products, 2).length, 2);
     });
   });
+
+  test('stock quantities show at most two decimals, without floating-point noise', () {
+    expect(formatQty(0.9000000000000057), '0.9');
+    expect(formatQty(36.599999999999994), '36.6');
+    expect(formatQty(196.1), '196.1');
+    expect(formatQty(28.0), '28');
+    expect(formatQty(0.25), '0.25');
+    expect(formatQty(2.999), '3');
+  });
 }

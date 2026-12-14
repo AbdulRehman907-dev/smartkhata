@@ -19,7 +19,14 @@ List<Product> applyStockFilter(List<Product> products, int filter) => switch (fi
 /// Can one more go into the cart? Never past the stock on hand.
 bool canAddOne(double inCart, double stock) => inCart + 1 <= stock + 1e-9;
 
-String _qty(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+/// A stock quantity for display: 2.0 -> "2", 0.9000000000000057 -> "0.9", 36.599999999999994 -> "36.6".
+String formatQty(num v) {
+  final d = v.toDouble();
+  final r = double.parse(d.toStringAsFixed(2));
+  return r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+}
+
+String _qty(double v) => formatQty(v);
 
 /// Why [qty] of [p] cannot be sold, or null when the stock covers it.
 String? stockShortfall(Product p, double qty) {
