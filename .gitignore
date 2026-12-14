@@ -130,3 +130,7 @@ Smart_Khata_Session_Report.docx
 
 # Demo store logins written by smart_khata_backend/scripts/seed_stores.py
 seed_logins.local.txt
+
+# Project documents stay on this PC, never in the repo
+*.pdf
+*.docx
