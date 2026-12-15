@@ -86,6 +86,22 @@ void main() {
     ]);
   });
 
+  testWidgets('a number heard with zero as the letter ze answers the phone question', (tester) async {
+    // build 8 phone, 15 Dec: "ز300" went off as a new command and came back unknown
+    final sent = <Map<String, dynamic>>[];
+    await _onScreen(tester, sent, [_asks('ASK_NAME'), _asks('ASK_PHONE'), _asks('ASK_PHONE'), _asks('ASK_ADDRESS')],
+        () async {
+      await _say(tester, 'نیا کسٹمر ایڈ کرو');
+      await _say(tester, 'عبداللہ');
+      await _say(tester, 'ز300');
+      await _say(tester, 'ز3006945907');
+    });
+    expect(sent.map((b) => b['text']).skip(2), [
+      'نیا کسٹمر ایڈ کرو عبداللہ number ز300',
+      'نیا کسٹمر ایڈ کرو عبداللہ number ز300 number ز3006945907',
+    ]);
+  });
+
   testWidgets('nahi answers a question', (tester) async {
     final sent = <Map<String, dynamic>>[];
     await _onScreen(tester, sent, [_asks('ASK_PHONE'), _asks('ASK_ADDRESS')], () async {

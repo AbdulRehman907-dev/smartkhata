@@ -78,6 +78,22 @@ void main() {
       }
     });
 
+    test('zero heard as the letter ze still makes a phone answer', () {
+      // build 8 phone, 15 Dec: "zero three double zero six nine four five nine zero seven" came out as
+      // "ز3006945907" (ز = the first zero), and "ز300" after a pause; both went off as new commands
+      for (final t in ['ز3006945907', 'ز 3006945907', 'ز300', '3006945907', '\u200f300 6945907', '\u200eز300']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_PHONE'), isTrue, reason: t);
+      }
+      expect(looksLikeFollowUpAnswer('ز', 'ASK_PHONE'), isFalse);
+    });
+
+    test('the mic waits longer before sending while a number or detail is being said', () {
+      expect(pauseBeforeSending(null), const Duration(milliseconds: 1600));
+      expect(pauseBeforeSending('ASK_AMOUNT'), const Duration(milliseconds: 1600));
+      expect(pauseBeforeSending('ASK_PHONE'), const Duration(seconds: 4));
+      expect(pauseBeforeSending('ASK_ADDRESS'), const Duration(seconds: 3));
+    });
+
     test('a phone number heard only in part still answers the phone question', () {
       // build 7 phone: "300ز" went to the server as a new command and the question was lost
       for (final t in ['300ز', '0300 12', '۰۳۰۰', '0300 123 45']) {

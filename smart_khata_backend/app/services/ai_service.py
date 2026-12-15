@@ -429,9 +429,17 @@ def _spoken_phone(text: str) -> str:
     return " ".join(out) if out != toks else text
 
 
+# The Urdu recogniser writes a spoken "zero" before digits as the letter ز ("ز3006945907" for 0300 6945907, build 8
+# phone, 15 Dec); some recognisers leave that first zero out ("300 6945907").
+_ZE_ZERO = re.compile(r"(?<!\w)ز\s*(?=\d)")
+_NO_LEAD_ZERO = re.compile(r"(?<![\d+])(3\d{2})[\s-]?(\d{7})(?!\d)")
+
+
 def _normalize_phones(text: str) -> str:
-    """'+92 300 1234567', '0300-1234567', 'zero three double zero ...' -> '03001234567', one token."""
-    return _PHONE.sub(lambda m: f"03{m.group(1)[1:]}{m.group(2)}", _spoken_phone(text))
+    """'+92 300 1234567', '0300-1234567', 'zero three double zero ...', 'ز3001234567', '300 1234567'
+    -> '03001234567', one token."""
+    t = _PHONE.sub(lambda m: f"03{m.group(1)[1:]}{m.group(2)}", _ZE_ZERO.sub("0", _spoken_phone(text)))
+    return _NO_LEAD_ZERO.sub(lambda m: f"0{m.group(1)}{m.group(2)}", t)
 
 
 def _prep(text: str) -> str:

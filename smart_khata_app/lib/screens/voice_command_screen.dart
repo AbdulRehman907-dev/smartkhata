@@ -253,9 +253,10 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     });
     _startListeningAnimations();
 
-    // 1. Overall Safety Timeout: auto-submit after 12 seconds max
+    // 1. Overall Safety Timeout: auto-submit after 12 seconds max (20 while a customer detail is being given)
     _maxListenTimer?.cancel();
-    _maxListenTimer = Timer(const Duration(seconds: 12), () {
+    final longest = customerDetailQuestions.contains(_followUpKind) ? 20 : 12;
+    _maxListenTimer = Timer(Duration(seconds: longest), () {
       if (_isListening) {
         _stopListeningAndSubmit();
       }
@@ -269,12 +270,14 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       }
     });
 
+    // A phone number or an address is said with pauses: wait longer before sending it
+    final pause = pauseBeforeSending(_followUpKind);
     try {
       _speech.listen(
         listenOptions: stt.SpeechListenOptions(
           localeId: locale,
           listenFor: const Duration(seconds: 20),
-          pauseFor: const Duration(seconds: 2),
+          pauseFor: pause > const Duration(seconds: 2) ? pause : const Duration(seconds: 2),
           cancelOnError: true,
           partialResults: true,
         ),
@@ -293,9 +296,9 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
           }
 
           // 3. Silence Detection Debounce:
-          // Once user begins speaking, pause of 1.6 seconds automatically turns off the mic and submits!
+          // Once user begins speaking, a pause (1.6 s; longer for a number or an address) turns off the mic and submits
           _silenceTimer?.cancel();
-          _silenceTimer = Timer(const Duration(milliseconds: 1600), () {
+          _silenceTimer = Timer(pause, () {
             if (_isListening) {
               _stopListeningAndSubmit();
             }

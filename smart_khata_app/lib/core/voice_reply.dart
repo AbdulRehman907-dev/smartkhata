@@ -122,7 +122,11 @@ bool _answersCustomerQuestion(String text, List<String> words, String kind) {
   if (words.every(_skipWords.contains)) return true;
   switch (kind) {
     case 'ASK_PHONE':
-      final joined = text.replaceAll(RegExp(r'[\s\-]'), '');
+      // Direction marks from an Urdu keyboard or recogniser go; a spoken "zero" before the digits often comes out
+      // as the letter ز ("ز3006945907" for 0300 6945907, build 8 phone)
+      final joined = text
+          .replaceAll(RegExp('[\\s\\-\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+          .replaceFirst(RegExp('^ز(?=[0-9۰-۹])'), '0');
       if (_phoneToken.hasMatch(joined)) return true;
       // "zero three double zero ...": the server turns the words into digits
       if (words.length >= 3 && words.any(_zeroOrRepeat.contains) &&
@@ -159,3 +163,12 @@ bool isSuccessfulResult(Map<String, dynamic> res) {
 
 /// The server's reason without the exception's name ("HttpException: Not saved: ..." -> "Not saved: ...").
 String voiceErrorText(Object e) => e.toString().replaceAll(RegExp(r'\w*Exception: '), '').trim();
+
+/// How long the mic waits after the last word before it sends what it heard. People pause between the groups of a
+/// phone number ("0300 ... 694 ... 5907") and while giving an address, so those answers get longer; a short pause
+/// sent only "ز300" of a number on the build 8 phone.
+Duration pauseBeforeSending(String? questionKind) {
+  if (questionKind == 'ASK_PHONE') return const Duration(seconds: 4);
+  if (customerDetailQuestions.contains(questionKind)) return const Duration(seconds: 3);
+  return const Duration(milliseconds: 1600);
+}

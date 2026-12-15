@@ -204,6 +204,23 @@ async def test_a_phone_number_said_in_words_is_the_number(client: AsyncClient, o
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["ز3006945907", "ز 3006945907", "ز 300 6945907", "3006945907", "300 6945907"])
+async def test_zero_heard_as_ze_or_left_out_is_still_the_number(client: AsyncClient, owner_headers, shop, answer):
+    """On the phone (build 8, 15 Dec) 'zero three double zero six nine four five nine zero seven' came out as
+    'ز3006945907': the Urdu recogniser writes the first 'zero' as the letter ز. Some leave it out altogether."""
+    res = await _say(client, owner_headers, f"نیا کسٹمر ایڈ کرو عبداللہ number {answer}", CAN)
+    assert res["entities"]["phone"] == "03006945907", res["reply"]
+    assert res.get("follow_up_prompt") == "ASK_ADDRESS" and res["entities"]["name"] == "عبداللہ", res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_part_of_a_number_with_zero_heard_as_ze_is_asked_again(client: AsyncClient, owner_headers, shop):
+    res = await _say(client, owner_headers, "نیا کسٹمر ایڈ کرو عبداللہ number ز300", CAN)
+    assert res.get("follow_up_prompt") == "ASK_PHONE" and "0300 1234567" in res["reply"], res["reply"]
+    assert res["entities"]["name"] == "عبداللہ", res["reply"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("answer", ["zero three double zero", "صفر تین ڈبل صفر", "sifar tinn sifar sifar"])
 async def test_part_of_a_number_said_in_words_is_asked_again(client: AsyncClient, owner_headers, shop, answer):
     res = await _say(client, owner_headers, f"naya customer Usman Ghani number {answer}", CAN)
