@@ -24,8 +24,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "اسٹاک کی مقدار اب صاف دکھتی ہے (جیسے 0.9 کلو، لمبے اعشاریہ نہیں) — انوینٹری، نئی فروخت، AI ری اسٹاک اور سپلائر کی فہرست میں۔"
-    release_notes_en: str = "Stock quantities now show cleanly (for example 0.9 kg instead of long decimals) in Inventory, New Sale, the AI restock forecast and the supplier list."
+    release_notes_ur: str = "نیا گاہک بناتے وقت فون نمبر اب آواز سے صحیح لکھا جاتا ہے، چاہے پہلا زیرو 'ز' سنائی دے؛ اور نمبر بولتے وقت مائیک تھوڑا زیادہ انتظار کرتا ہے۔"
+    release_notes_en: str = "A new customer's phone number can now be given by voice even when the first zero is heard as 'ز', and the mic waits a little longer while you say a number."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="اسٹاک کی مقدار اب صاف دکھتی ہے (جیسے 0.9 کلو، لمبے اعشاریہ نہیں) — انوینٹری، نئی فروخت، AI ری اسٹاک اور سپلائر کی فہرست میں۔",
-        release_notes_en="Stock quantities now show cleanly (for example 0.9 kg instead of long decimals) in Inventory, New Sale, the AI restock forecast and the supplier list.",
+        release_notes_ur="نیا گاہک بناتے وقت فون نمبر اب آواز سے صحیح لکھا جاتا ہے، چاہے پہلا زیرو 'ز' سنائی دے؛ اور نمبر بولتے وقت مائیک تھوڑا زیادہ انتظار کرتا ہے۔",
+        release_notes_en="A new customer's phone number can now be given by voice even when the first zero is heard as 'ز', and the mic waits a little longer while you say a number.",
         file_size_mb=size_mb,
         is_critical=False
     )
