@@ -204,6 +204,33 @@ async def test_a_phone_number_said_in_words_is_the_number(client: AsyncClient, o
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("answer, address", [
+    # 15 Dec: "ek sau ikasi bata 2 x block lahore" is house 181/2; a spoken house number is saved as one
+    ("ek sau ikasi bata 2 x block lahore", "181/2 x block lahore"),
+    ("ek sau ikyasi bata do X Block Lahore", "181/2 X Block Lahore"),
+    ("ایک سو اکیاسی بٹا دو ایکس بلاک لاہور", "181/2 ایکس بلاک لاہور"),
+    ("ایک سو اکیاسی بتا دو ایکس بلاک لاہور", "181/2 ایکس بلاک لاہور"),
+    ("181 بٹا 2 ایکس بلاک لاہور", "181/2 ایکس بلاک لاہور"),
+    ("181 by 2 X Block Lahore", "181/2 X Block Lahore"),
+    ("181 / 2 X Block Lahore", "181/2 X Block Lahore"),
+    ("181/2 X Block Lahore", "181/2 X Block Lahore"),
+    ("مکان نمبر ایک سو اکیاسی بٹا دو ماڈل ٹاؤن لاہور", "مکان نمبر 181/2 ماڈل ٹاؤن لاہور"),
+    ("house number do sau paanch Model Town", "house number 205 Model Town"),
+    ("gali number paanch Main Bazar", "gali number 5 Main Bazar"),
+    # place names made of number words, and "by" in words, stay as said
+    ("Teen Talwar Karachi", "Teen Talwar Karachi"),
+    ("Do Darwaza Sahiwal", "Do Darwaza Sahiwal"),
+    ("دو دروازہ ساہیوال", "دو دروازہ ساہیوال"),
+    ("Chak 89/6-R", "Chak 89/6-R"),
+    ("near the mosque by the canal", "near the mosque by the canal"),
+])
+async def test_a_spoken_house_number_is_saved_as_digits(client: AsyncClient, owner_headers, shop, answer, address):
+    res = await _say(client, owner_headers, f"نیا کسٹمر ایڈ کرو عبداللہ number 03006945907 pata {answer}", CAN)
+    assert res["entities"]["address"] == address, res["reply"]
+    assert res["entities"]["name"] == "عبداللہ" and res["entities"]["phone"] == "03006945907", res["reply"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("answer", ["ز3006945907", "ز 3006945907", "ز 300 6945907", "3006945907", "300 6945907"])
 async def test_zero_heard_as_ze_or_left_out_is_still_the_number(client: AsyncClient, owner_headers, shop, answer):
     """On the phone (build 8, 15 Dec) 'zero three double zero six nine four five nine zero seven' came out as

@@ -87,6 +87,17 @@ void main() {
       expect(looksLikeFollowUpAnswer('ز', 'ASK_PHONE'), isFalse);
     });
 
+    test('bata between numbers is the slash of a house number, not "tell"', () {
+      // 15 Dec: "ek sau ikasi bata 2 x block lahore" (181/2 X Block) went off as a new command
+      for (final t in ['ek sau ikasi bata 2 x block lahore', 'ek sau ikasi bata do x block lahore',
+          '181 bata 2 Model Town', 'ایک سو اکیاسی بتا دو ایکس بلاک لاہور']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_ADDRESS'), isTrue, reason: t);
+      }
+      for (final t in ['bata do', 'Ali ka khata bata do', 'stock bata do']) {
+        expect(looksLikeFollowUpAnswer(t, 'ASK_ADDRESS'), isFalse, reason: t);
+      }
+    });
+
     test('the mic waits longer before sending while a number or detail is being said', () {
       expect(pauseBeforeSending(null), const Duration(milliseconds: 1600));
       expect(pauseBeforeSending('ASK_AMOUNT'), const Duration(milliseconds: 1600));

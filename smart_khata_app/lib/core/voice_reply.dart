@@ -137,7 +137,14 @@ bool _answersCustomerQuestion(String text, List<String> words, String kind) {
       return words.length <= 4 && RegExp(r'^\+?[03۰۳]').hasMatch(joined) && _anyDigit.hasMatch(text) &&
           !words.any((w) => _commandWords.contains(w) || _unitWords.contains(w) || _moneyWords.contains(w));
     case 'ASK_ADDRESS':
-      return words.length <= 12 && !words.any((w) => _commandWords.contains(w) || _unitWords.contains(w));
+      // "ek sau ikasi bata 2 x block": "bata" between numbers is the slash of a house number (181/2), not "tell"
+      bool isNumber(String w) => _numberToken.hasMatch(w) || _numberWords.contains(w);
+      // ("bata do" alone, with no number before it, is still "tell me")
+      bool houseSlash(int i) => (words[i] == 'bata' || words[i] == 'بتا') && i + 1 < words.length &&
+          isNumber(words[i + 1]) && words.take(i).any(isNumber);
+      return words.length <= 12 &&
+          !Iterable.generate(words.length).any((i) =>
+              (_commandWords.contains(words[i]) && !houseSlash(i)) || _unitWords.contains(words[i]));
     default: // ASK_OPENING_BALANCE: an amount with "udhaar hai" or "rupay" around it, or "koi udhaar nahi"
       return words.length <= 6 &&
           words.any((w) => _numberToken.hasMatch(w) || _numberWords.contains(w) || _skipWords.contains(w)) &&

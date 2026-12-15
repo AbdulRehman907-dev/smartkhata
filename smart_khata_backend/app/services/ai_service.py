@@ -85,7 +85,7 @@ _NUMBER_WORDS: Dict[str, float] = _words({
     66: "chhiyasath chiyasath چھیاسٹھ", 67: "sarsath sarsaath سڑسٹھ", 68: "arsath adsath اڑسٹھ", 69: "unhattar انہتر",
     70: "sattar seventy ستر", 71: "ikhattar اکہتر", 72: "bahattar بہتر", 73: "tihattar تہتر", 74: "chauhattar چوہتر",
     75: "pachattar pachhattar pachhatar پچہتر", 76: "chhihattar چھہتر", 77: "sathattar ستتر", 78: "athattar اٹھہتر",
-    79: "unasi unnasi اناسی", 80: "assi assee eighty اسی", 81: "ikyasi اکیاسی", 82: "bayasi بیاسی", 83: "tirasi تراسی",
+    79: "unasi unnasi اناسی", 80: "assi assee eighty اسی", 81: "ikyasi ikasi ikiyasi ikyaasi اکیاسی", 82: "bayasi بیاسی", 83: "tirasi تراسی",
     84: "chaurasi چوراسی", 85: "pachasi پچاسی", 86: "chhiyasi چھیاسی", 87: "sattasi ستاسی", 88: "athasi اٹھاسی",
     89: "navasi nawasi نواسی", 90: "nabbe nawway navve naway ninety نوے", 91: "ikyanve اکانوے", 92: "banve banway بانوے",
     93: "tiranve ترانوے", 94: "chauranve چورانوے", 95: "pachanve پچانوے", 96: "chhiyanve چھیانوے", 97: "sattanve ستانوے",
@@ -1186,9 +1186,69 @@ def _trim_address(span: List[int], low: List[str], raw: List[str]) -> List[int]:
     tail = _ADDRESS_EDGE | _OPENING_MODIFIERS | _MONEY
     while span and (low[span[-1]] in tail or not raw[span[-1]][0].isalnum()):
         span = span[:-1]
-    while span and (low[span[0]] in _ADDRESS_EDGE or not raw[span[0]][0].isalnum()):
+    # "Do Darwaza": a leading "do" with more words after it is the place, not "likh do"
+    while span and ((low[span[0]] in _ADDRESS_EDGE and not (low[span[0]] == "do" and len(span) > 1))
+                    or not raw[span[0]][0].isalnum()):
         span = span[1:]
     return span
+
+
+# A house number said in words: "ek sau ikasi bata do" / "ایک سو اکیاسی بٹا دو" / "181 by 2" -> "181/2" (15 Dec)
+_SLASH_WORDS = set("bata batta by slash / بٹا بتا سلیش".split())
+_HOUSE_WORDS = set("number nambar no. house makan makaan plot gali street مکان نمبر پلاٹ گلی".split())
+
+
+def _tidy_address(address: str) -> str:
+    """Spoken numbers in an address as digits, and "bata" / "by" between two numbers as "/". A number word on its
+    own stays ("Teen Talwar", "Do Darwaza") unless it follows a house word ("gali number paanch") or a slash word."""
+    words = address.split()
+    low = [w.lower() for w in words]
+    n = len(words)
+
+    def counts(i: int, inside: bool) -> bool:
+        t = low[i]
+        if t in _STRICT_AMBIGUOUS:
+            return False
+        if t in _RUN_ONLY_MULTIPLIERS:
+            return inside
+        return t in _NUMBER_WORDS or t in _MULTIPLIERS or t.isdigit()
+
+    out: List[str] = []
+    numeric: List[bool] = []  # out[k] is a whole number
+    i = 0
+    while i < n:
+        j = i
+        while j < n and counts(j, j > i):
+            j += 1
+        span = low[i:j]
+        if span and not all(t.isdigit() for t in span):
+            runs = _number_runs(span) if len(span) > 1 else [(float(_NUMBER_WORDS.get(span[0], 0)), 0, 0)]
+            before = low[i - 1] if i else ""
+            spoken = (any(t in _MULTIPLIERS for t in span) or before in _HOUSE_WORDS
+                      or (before in _SLASH_WORDS and numeric[-2:-1] == [True]))
+            if spoken and len(runs) == 1 and runs[0][1:] == (0, len(span) - 1) and runs[0][0] == int(runs[0][0]) > 0:
+                out.append(str(int(runs[0][0])))
+                numeric.append(True)
+                i = j
+                continue
+        if j > i:  # digits, or number words left as said
+            for k in range(i, j):
+                out.append(words[k])
+                numeric.append(low[k].isdigit())
+            i = j
+            continue
+        out.append(words[i])
+        numeric.append(False)
+        i += 1
+    # "181 bata 2" -> "181/2"
+    k = 1
+    while k < len(out) - 1:
+        if out[k].lower() in _SLASH_WORDS and numeric[k - 1] and numeric[k + 1]:
+            out[k - 1:k + 2] = [f"{out[k - 1]}/{out[k + 1]}"]
+            numeric[k - 1:k + 2] = [False]
+        else:
+            k += 1
+    return " ".join(out)
 
 
 def _customer_details(text: str) -> Dict[str, Any]:
@@ -1242,7 +1302,7 @@ def _customer_details(text: str) -> Dict[str, Any]:
         used.update(span)
         if span:
             plain = all(low[i] in _SKIP_WORDS | _ADDRESS_EDGE for i in span)
-            out["address"] = "" if plain else prepped[found[span[0]].start():found[span[-1]].end()]
+            out["address"] = "" if plain else _tidy_address(prepped[found[span[0]].start():found[span[-1]].end()])
     # Old udhaar and limit: each amount goes to the nearest label (a label before it first, then the limit)
     labels = [(i, "credit_limit" if t in _LIMIT_LABELS else "opening_balance") for i, t in enumerate(low)
               if t in _LIMIT_LABELS | _OPENING_LABELS and i not in used]
