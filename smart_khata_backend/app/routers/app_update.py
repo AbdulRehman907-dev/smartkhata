@@ -24,8 +24,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "نیا گاہک بناتے وقت فون نمبر اب آواز سے صحیح لکھا جاتا ہے، چاہے پہلا زیرو 'ز' سنائی دے؛ اور نمبر بولتے وقت مائیک تھوڑا زیادہ انتظار کرتا ہے۔"
-    release_notes_en: str = "A new customer's phone number can now be given by voice even when the first zero is heard as 'ز', and the mic waits a little longer while you say a number."
+    release_notes_ur: str = "پتے میں بولا گیا مکان نمبر اب ہندسوں میں لکھا جاتا ہے (جیسے 'ایک سو اکیاسی بٹا دو' = 181/2)، اور 'بٹا' والا پتہ اب نیا حکم نہیں سمجھا جاتا۔"
+    release_notes_en: str = "A house number said in an address is now saved as digits (for example 'ek sau ikasi bata 2' becomes 181/2), and 'bata' in an address is no longer taken as a new command."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="نیا گاہک بناتے وقت فون نمبر اب آواز سے صحیح لکھا جاتا ہے، چاہے پہلا زیرو 'ز' سنائی دے؛ اور نمبر بولتے وقت مائیک تھوڑا زیادہ انتظار کرتا ہے۔",
-        release_notes_en="A new customer's phone number can now be given by voice even when the first zero is heard as 'ز', and the mic waits a little longer while you say a number.",
+        release_notes_ur="پتے میں بولا گیا مکان نمبر اب ہندسوں میں لکھا جاتا ہے (جیسے 'ایک سو اکیاسی بٹا دو' = 181/2)، اور 'بٹا' والا پتہ اب نیا حکم نہیں سمجھا جاتا۔",
+        release_notes_en="A house number said in an address is now saved as digits (for example 'ek sau ikasi bata 2' becomes 181/2), and 'bata' in an address is no longer taken as a new command.",
         file_size_mb=size_mb,
         is_critical=False
     )
