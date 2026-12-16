@@ -181,6 +181,9 @@ class OrderCreate(ApiModel):
     customer_id: Optional[str] = None
     client_id: Optional[str] = None
     wallet: Optional[str] = None # wallet that received the amount paid now (credit/partial sales)
+    # A one-time (walk-in) customer's name, typed or said at the counter. Used only when there is no customer_id:
+    # no customer record is made, and the order must be paid in full.
+    customer_name: Optional[str] = None  # cut to 80 characters when saved
 
 class OrderResponse(ApiModel):
     id: str
@@ -418,6 +421,34 @@ class VoiceIntentRequest(ApiModel):
         if v is not None and len(json.dumps(v, default=str)) > 2000:
             raise ValueError("context is too large")
         return v
+
+class CartLine(ApiModel):
+    product_id: str = Field(..., max_length=100)
+    quantity: float = Field(..., ge=0)
+
+
+class CartVoiceRequest(ApiModel):
+    """A spoken command for the open cart on the New Sale screen, with the cart as it is now."""
+    text: str = Field(..., max_length=1000)
+    cart: List[CartLine] = Field(default_factory=list, max_length=200)
+    customer_id: Optional[str] = None
+    walk_in_name: Optional[str] = Field(None, max_length=80)  # the walk-in name the app already has
+
+
+class CartVoiceResponse(ApiModel):
+    action: str  # add, set, remove, clear, customer, checkout, none
+    ok: bool
+    reply: str
+    cart: List[dict]
+    total: float
+    customer: Optional[dict] = None
+    walk_in_name: Optional[str] = None
+    walk_in: bool = False
+    payment_method: Optional[str] = None
+    paid_now: Optional[float] = None
+    needs_customer: bool = False
+    options: List[dict] = []
+
 
 class VoiceIntentResponse(ApiModel):
     intent: str

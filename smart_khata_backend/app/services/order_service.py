@@ -6,6 +6,14 @@ from app.services.inventory_service import get_product_by_id, adjust_stock
 from app.services.customer_service import get_customer_by_id
 
 WALLETS = ["cash", "jazzcash", "easypaisa", "nayapay", "bank"]
+# What older apps send as the name of a customer who is not in the customer list.
+_WALK_IN_LABELS = {"", "walk-in customer", "walk-in", "walk in", "walkin"}
+
+
+def walk_in_name(name: Optional[str]) -> Optional[str]:
+    """The name typed or said for a one-time customer, tidied; None when no real name was given."""
+    tidy = " ".join((name or "").split())[:80]
+    return None if tidy.lower() in _WALK_IN_LABELS else tidy
 
 
 async def _next_invoice_no() -> int:
@@ -35,7 +43,9 @@ async def _create_order_tx(order_data: OrderCreate, created_by: Optional[str] = 
     customer = None
     if order_data.payment_method in ["credit", "partial"]:
         if not order_data.customer_id:
-            raise ValueError(f"A customer is required for {order_data.payment_method} orders.")
+            raise ValueError(
+                f"A customer is required for {order_data.payment_method} orders. A walk-in (one-time) customer pays "
+                f"the whole bill now; add them as a customer to put it on a khata.")
         customer = await get_customer_by_id(order_data.customer_id)
         if not customer:
             raise ValueError(f"Customer with ID '{order_data.customer_id}' not found.")
@@ -142,7 +152,7 @@ async def _create_order_tx(order_data: OrderCreate, created_by: Optional[str] = 
         "amount_paid_now": amount_paid_now,
         "amount_added_to_khata": amount_added_to_khata,
         "customer_id": order_data.customer_id,
-        "customer_name": customer["name"] if customer else None,
+        "customer_name": customer["name"] if customer else walk_in_name(order_data.customer_name),
         "created_at": now,
         "created_by": created_by,
         "client_id": order_data.client_id,

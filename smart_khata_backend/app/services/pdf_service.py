@@ -1,4 +1,5 @@
 import io
+from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -35,8 +36,10 @@ async def generate_order_pdf_bytes(order_id: str) -> bytes:
     # Header
     story.append(Paragraph("<b>SMART KHATA — SALES INVOICE</b>", title_style))
     story.append(Paragraph(f"Order ID: #{order['id']} | Date: {order['created_at'][:19].replace('T', ' ')}", subtitle_style))
-    if order.get("customer_name"):
+    if order.get("customer_name") and order.get("customer_id"):
         story.append(Paragraph(f"<b>Customer:</b> {order['customer_name']} (Khata Account)", subtitle_style))
+    elif order.get("customer_name"):
+        story.append(Paragraph(f"<b>Customer:</b> {escape(order['customer_name'])} (Walk-in)", subtitle_style))
     else:
         story.append(Paragraph("<b>Customer:</b> Walk-in / Cash Customer", subtitle_style))
 

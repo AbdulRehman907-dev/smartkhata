@@ -4,11 +4,13 @@ import tempfile
 from datetime import timedelta
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File
 from pymongo.errors import DuplicateKeyError
-from app.models.schemas import VoiceIntentRequest, VoiceIntentResponse, VoiceConfirmRequest, utc_now_iso
+from app.models.schemas import (VoiceIntentRequest, VoiceIntentResponse, VoiceConfirmRequest, CartVoiceRequest,
+                                CartVoiceResponse, utc_now_iso)
 from app.auth.dependencies import require_employee_or_owner, require_owner
 from app.auth.security import create_access_token, decode_access_token
 from app.database import get_database, run_transaction
 from app.services.ai_service import VoiceActionChanged, classify_and_execute_intent, transcribe_audio_file
+from app.services.cart_voice import interpret_cart_command
 
 router = APIRouter(prefix="/api/ai", tags=["AI Voice Command Interface"])
 
@@ -70,6 +72,18 @@ async def process_text_intent(
     result = await classify_and_execute_intent(payload.text, payload.context, user=current_user, execute=False)
     await _log_if_unsure(payload.text, result, current_user)
     return _response(_with_action_token(result, payload.text, payload.context, current_user))
+
+
+@router.post("/cart", response_model=CartVoiceResponse)
+async def cart_command(
+    payload: CartVoiceRequest,
+    current_user: dict = Depends(require_employee_or_owner)
+):
+    """Reads one spoken command for the open cart on the New Sale screen and returns the new cart.
+    Nothing is saved: the app saves the whole cart as one order once it is confirmed at checkout."""
+    cart = [line.model_dump() for line in payload.cart]
+    return await interpret_cart_command(payload.text, cart, payload.customer_id, user=current_user,
+                                        walk_in_name=payload.walk_in_name)
 
 
 @router.post("/stt-intent", response_model=VoiceIntentResponse)
