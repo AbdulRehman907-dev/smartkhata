@@ -24,8 +24,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "پتے میں بولا گیا مکان نمبر اب ہندسوں میں لکھا جاتا ہے (جیسے 'ایک سو اکیاسی بٹا دو' = 181/2)، اور 'بٹا' والا پتہ اب نیا حکم نہیں سمجھا جاتا۔"
-    release_notes_en: str = "A house number said in an address is now saved as digits (for example 'ek sau ikasi bata 2' becomes 181/2), and 'bata' in an address is no longer taken as a new command."
+    release_notes_ur: str = "نئی فروخت میں اب ایک ہی بل میں کئی چیزیں ڈالیں، مقدار بدلیں یا ہٹائیں، ہاتھ سے یا آواز سے ('2 kilo chawal'، 'cheeni hata do'، 'bas')۔ جو گاہک لسٹ میں نہیں وہ واک اِن کسٹمر ہے اور پورا بل ابھی ادا کرتا ہے۔"
+    release_notes_en: str = "New Sale now keeps one bill open: add items one by one, change or remove them, by touch or by voice ('2 kilo chawal', 'cheeni hata do', 'bas'). A customer who is not in the list is a walk-in and pays the whole bill now."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -67,8 +67,8 @@ async def get_app_version():
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url="/api/app/download",
-        release_notes_ur="پتے میں بولا گیا مکان نمبر اب ہندسوں میں لکھا جاتا ہے (جیسے 'ایک سو اکیاسی بٹا دو' = 181/2)، اور 'بٹا' والا پتہ اب نیا حکم نہیں سمجھا جاتا۔",
-        release_notes_en="A house number said in an address is now saved as digits (for example 'ek sau ikasi bata 2' becomes 181/2), and 'bata' in an address is no longer taken as a new command.",
+        release_notes_ur="نئی فروخت میں اب ایک ہی بل میں کئی چیزیں ڈالیں، مقدار بدلیں یا ہٹائیں، ہاتھ سے یا آواز سے ('2 kilo chawal'، 'cheeni hata do'، 'bas')۔ جو گاہک لسٹ میں نہیں وہ واک اِن کسٹمر ہے اور پورا بل ابھی ادا کرتا ہے۔",
+        release_notes_en="New Sale now keeps one bill open: add items one by one, change or remove them, by touch or by voice ('2 kilo chawal', 'cheeni hata do', 'bas'). A customer who is not in the list is a walk-in and pays the whole bill now.",
         file_size_mb=size_mb,
         is_critical=False
     )
