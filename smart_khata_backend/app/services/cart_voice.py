@@ -122,6 +122,51 @@ def _walk_in_name(tokens: List[str], raw: List[str]) -> Optional[str]:
     return None
 
 
+_CUSTOMER_WORD = _w("customer gahak grahak client کسٹمر گاہک گراہک")
+_OWNER_MARK = _w("ke ka ki ko da di de کے کا کی کو دا دی دے")
+# After "X ke / ka": the buyer is X ("Tariq ke liye", "Tariq ka order", "Tariq ke khate mein", "Tariq ke naam").
+_FOR_WHOM = _w("liye lie liya order khate khata khatay khatey khaate naam hisaab hisab udhaar udhar bill لیے لئے آرڈر "
+               "کھاتے کھاتہ کھاتا خاطے خاتے نام حساب ادھار بل")
+
+
+def _unknown_name(cmd: Any, extra_skip: Set[str]) -> Optional[str]:
+    """A buyer's name that is not in the customer list: 'customer Tariq hai', 'Tariq customer hai', 'Tariq ke liye',
+    'Tariq ke khate mein', 'Tariq ko 2 kilo cheeni', 'for Tariq'. None when no such name is said."""
+    toks, raw = cmd.tokens, cmd.raw_tokens
+
+    def ok(t: str) -> bool:
+        return cmd._name_like(t) and t not in extra_skip and t not in _NAME_SKIP
+
+    def run_before(i: int) -> List[str]:
+        out: List[str] = []
+        j = i - 1
+        while j >= 0 and ok(toks[j]) and len(out) < 3:
+            out.insert(0, raw[j])
+            j -= 1
+        return out
+
+    def run_after(i: int) -> List[str]:
+        out: List[str] = []
+        j = i + 1
+        while j < len(toks) and ok(toks[j]) and len(out) < 3:
+            out.append(raw[j])
+            j += 1
+        return out
+
+    for i, t in enumerate(toks):
+        nxt = toks[i + 1] if i + 1 < len(toks) else ""
+        found: List[str] = []
+        if t in _CUSTOMER_WORD:
+            found = run_after(i) or run_before(i)
+        elif t in _OWNER_MARK and (t in ("ko", "کو") or nxt in _FOR_WHOM):
+            found = run_before(i)
+        elif t == "for":
+            found = run_after(i)
+        if found:
+            return " ".join(found)
+    return None
+
+
 def _without_put_verb(tokens: List[str], products: List[Dict[str, Any]]) -> List[str]:
     """'2 kilo chawal daal do': 'daal' is 'put', not the lentil, when another product is named."""
     out = []
@@ -185,6 +230,12 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         return _result("none", f"❓ کون سا؟ {names} (Which one: {names}?)", cart, ok=False,
                        options=[{"product_id": ai._pid(p), "name": p.get("name")} for p in li.ambiguous[0][:6]])
     done = _says_done(toks, words)
+    vocab = _REMOVE | _CHANGE | _DO_VERB | _ADD | _REDUCE | _ALL | _EMPTY | _DONE | _HOW_MUCH | _WALK_IN | _NAME
+    stranger = None if cmd.customer or cmd.customer_options else _unknown_name(cmd, vocab)
+    said_name = _walk_in_name(toks, cmd.raw_tokens) if not cmd.customer else None
+    buyer = said_name or stranger
+    not_listed = (f" ('{stranger}' کسٹمر لسٹ میں نہیں، واک اِن کسٹمر۔) ('{stranger}' is not in the customer list: "
+                  f"walk-in customer.)") if stranger and not said_name else ""
     reducing = bool(words & _REDUCE)
     changing = bool(words & _CHANGE) or (bool(words & _DO_VERB) and not (words & _ADD) and not done)
 
@@ -261,7 +312,23 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
             added.append(f"{_qty(q)} {p.get('unit', '')} {p['name']}{guessed}")
         if not done:
             return _result("add", f"➕ {', '.join(added)} کارٹ میں ڈال دیا۔ کل {_rs(cart.total())}۔ "
-                                  f"(Added {', '.join(added)}. Total {_rs(cart.total())}.)", cart)
+                                  f"(Added {', '.join(added)}. Total {_rs(cart.total())}.){not_listed}", cart,
+                           customer=_who(cmd.customer), walk_in_name=buyer, walk_in=bool(buyer))
+
+    # A new customer to add to the list: "naya customer Tariq", "Tariq ko customer bana do". The app opens its
+    # Add Customer form filled in; the customer is saved only when that form is saved.
+    if not li.lines and ai._says_new_customer(toks, bool(cmd.customer)):
+        if cmd.customer:
+            return _result("customer", f"👤 {cmd.customer['name']} پہلے سے کسٹمر ہے۔ ({cmd.customer['name']} is already "
+                                       f"a customer.)", cart, customer=_who(cmd.customer))
+        details = ai._customer_details(text)
+        new_name = (details.get("name") or stranger or said_name or walk_in_name or "").strip()
+        phone = details.get("phone") or None
+        reply = (f"👤 '{new_name}' کو کسٹمر بنانے کا فارم کھل رہا ہے، Add دبائیں۔ (Add '{new_name}' as a customer: "
+                 f"check the form and tap Add.)" if new_name else
+                 "👤 نئے کسٹمر کا نام فارم میں لکھیں۔ (Type the new customer's name in the form.)")
+        return _result("new_customer", reply, cart, walk_in_name=new_name or None,
+                       new_customer={"name": new_name, "phone": phone})
 
     # Who is buying: a customer in the list, or a one-time (walk-in) customer, with or without a name.
     if cmd.customer_options:
@@ -269,7 +336,7 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         return _result("none", f"❓ کون سا کسٹمر؟ {names} (Which customer: {names}?)", cart, ok=False)
     customer = cmd.customer or current
     walk_in = bool(words & _WALK_IN) or bool(pairs & _WALK_IN_PAIRS)
-    name = None if cmd.customer else _walk_in_name(toks, cmd.raw_tokens)
+    name = buyer
     if walk_in or name:
         customer = None
 
@@ -288,9 +355,11 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         extra = {"customer": _who(customer), "walk_in_name": name, "payment_method": method,
                  "paid_now": paid if method == "partial" else None}
         if method in ("credit", "partial") and not customer:
-            return _result("checkout", "⚠️ واک اِن (ایک دفعہ کا) کسٹمر پورا بل ابھی ادا کرتا ہے۔ ادھار کے لیے پہلے کسٹمر لسٹ "
-                                       "میں شامل کریں۔ (A walk-in customer pays the whole bill now. To put it on a khata, "
-                                       "add them as a customer first.)", cart, ok=False, needs_customer=True,
+            who_ur = f"'{name}' کسٹمر لسٹ میں نہیں۔ " if name else ""
+            who_en = f"'{name}' is not in your customer list. " if name else ""
+            return _result("checkout", f"⚠️ {who_ur}واک اِن (ایک دفعہ کا) کسٹمر پورا بل ابھی ادا کرتا ہے۔ ادھار کے لیے پہلے "
+                                       f"کسٹمر لسٹ میں شامل کریں۔ ({who_en}A walk-in customer pays the whole bill now. To put "
+                                       f"it on a khata, add them as a customer first.)", cart, ok=False, needs_customer=True,
                            **{k: v for k, v in extra.items() if k != "payment_method"})
         who = customer["name"] if customer else (f"{name} (walk-in)" if name else "Walk-in")
         how = {"credit": "کھاتے میں ادھار (on khata)",
@@ -299,12 +368,16 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         return _result("checkout", f"{first}🧾 {who}: {cart.summary()} — کل {_rs(total)}، {how}۔ درج کریں؟ "
                                    f"(Total {_rs(total)}. Confirm?)", cart, **extra)
 
-    if cmd.customer or walk_in or name:
+    if cmd.customer or walk_in or name:  # a name said here is a walk-in's (a known one was matched above)
         if cmd.customer:
             reply = f"👤 کسٹمر: {cmd.customer['name']} (Customer: {cmd.customer['name']})"
         else:
             reply = (f"👤 واک اِن کسٹمر{': ' + name if name else ''} (Walk-in customer{': ' + name if name else ''}). "
                      f"پورا بل ابھی ادا ہو گا۔ (Pays the whole bill now.)")
+            if stranger and not said_name:
+                reply = (f"👤 '{stranger}' کسٹمر لسٹ میں نہیں۔ واک اِن کسٹمر، پورا بل ابھی ادا ہو گا۔ ادھار کے لیے بولیں "
+                         f"'naya customer {stranger}'۔ ('{stranger}' is not in the customer list: walk-in customer, "
+                         f"pays in full. For credit, say 'naya customer {stranger}'.)")
         return _result("customer", reply, cart, customer=_who(cmd.customer), walk_in_name=name, walk_in=not cmd.customer)
 
     if words & _HOW_MUCH or words & {"total", "ٹوٹل"}:

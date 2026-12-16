@@ -287,3 +287,65 @@ async def test_cart_needs_a_login_and_ignores_unknown_products(client, owner_hea
     assert r.status_code in (401, 403)
     res = await _cart(client, owner_headers, "total", [{"product_id": "nope", "quantity": 2}])
     assert res["cart"] == []
+
+
+# ---------------------------------------------------------------------------
+# A buyer who is not in the customer list, named by voice (17 Dec 2026)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["customer Tariq hai", "Tariq ke liye", "Tariq customer hai", "for Tariq",
+                                  "Tariq ka order"])
+async def test_unknown_buyer_named_becomes_a_named_walk_in(client, owner_headers, shop, text):
+    res = await _cart(client, owner_headers, text, [{"product_id": shop["Sugar"], "quantity": 2}])
+    assert res["ok"] and res["action"] == "customer" and res["walk_in"], (text, res)
+    assert res["walk_in_name"] == "Tariq" and res["customer"] is None
+    assert "not in the customer list" in res["reply"] and "naya customer Tariq" in res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_unknown_buyer_in_an_item_command_keeps_the_items_and_the_name(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "Tariq ko 2 kilo cheeni do")
+    assert res["ok"] and res["action"] == "add" and _qty(res, shop, "Sugar") == 2
+    assert res["walk_in_name"] == "Tariq" and res["walk_in"] and "not in the customer list" in res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_known_buyer_in_an_item_command_is_selected(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "Ali Raza ko 2 kilo cheeni do")
+    assert res["ok"] and res["customer"]["id"] == shop["Ali Raza"] and not res["walk_in"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["bas, Tariq ke khate mein likh do", "طارق کے کھاتے میں لکھ دو بس"])
+async def test_khata_for_an_unknown_buyer_names_them_and_offers_to_add_them(client, owner_headers, shop, text):
+    res = await _cart(client, owner_headers, text, [{"product_id": shop["Sugar"], "quantity": 2}])
+    assert not res["ok"] and res["needs_customer"] and res["walk_in_name"] in ("Tariq", "طارق")
+    assert "is not in your customer list" in res["reply"] and "add them as a customer" in res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,name,phone", [
+    ("naya customer Tariq", "Tariq", None), ("Tariq ko customer bana do", "Tariq", None),
+    ("naya customer Tariq number 03001234567", "Tariq", "03001234567"), ("نیا کسٹمر طارق", "طارق", None),
+    ("add new customer Tariq", "Tariq", None),
+])
+async def test_new_customer_by_voice_opens_the_form_and_saves_nothing(client, owner_headers, shop, text, name, phone):
+    before = (await client.get("/api/customers", headers=owner_headers)).json()
+    res = await _cart(client, owner_headers, text, [{"product_id": shop["Sugar"], "quantity": 2}])
+    assert res["ok"] and res["action"] == "new_customer", (text, res)
+    assert res["new_customer"]["name"] == name and res["new_customer"]["phone"] == phone
+    assert _qty(res, shop, "Sugar") == 2  # the cart is kept
+    after = (await client.get("/api/customers", headers=owner_headers)).json()
+    assert len(after) == len(before)  # saved only when the app's form is saved
+
+
+@pytest.mark.asyncio
+async def test_new_customer_who_is_already_in_the_list(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "naya customer Ali Raza")
+    assert res["action"] == "customer" and res["customer"]["id"] == shop["Ali Raza"] and "already" in res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_product_before_ko_is_not_taken_for_a_name(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "cheeni ko 3 kilo kar do", [{"product_id": shop["Sugar"], "quantity": 2}])
+    assert res["action"] == "set" and _qty(res, shop, "Sugar") == 3 and res["walk_in_name"] is None

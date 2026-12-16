@@ -302,9 +302,9 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   /// A walk-in customer who wants credit becomes a real customer first (a khata needs one).
-  Future<void> _addCustomer() async {
-    final nameCtrl = TextEditingController(text: walkInName(_walkInController.text) ?? '');
-    final phoneCtrl = TextEditingController();
+  Future<void> _addCustomer({String? name, String? phone}) async {
+    final nameCtrl = TextEditingController(text: name ?? walkInName(_walkInController.text) ?? '');
+    final phoneCtrl = TextEditingController(text: phone ?? '');
     final created = await showDialog<Customer>(
       context: context,
       builder: (ctx) {
@@ -371,6 +371,7 @@ class _PosScreenState extends State<PosScreen> {
     if (created != null) {
       _customers = [..._customers, created];
       _selectedCustomer = created;
+      _refresh(); // the checkout sheet, if open, now shows the customer and allows credit
       _toast('✅ ${created.name} added as a customer', error: false);
       _loadData();
     }
@@ -507,7 +508,7 @@ class _PosScreenState extends State<PosScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text(walkInMustPayInFull, style: TextStyle(color: AppConstants.alertRed, fontSize: 12)),
               TextButton.icon(
-                onPressed: _addCustomer,
+                onPressed: () => _addCustomer(),
                 icon: const Icon(Icons.person_add_alt_1, size: 18),
                 label: const Text('Add as customer / کسٹمر بنائیں'),
               ),
@@ -869,7 +870,13 @@ class _PosScreenState extends State<PosScreen> {
         _voiceOk = res['ok'] == true;
         _voiceBusy = false;
       });
-      if (res['action'] == 'checkout' && res['ok'] == true) {
+      if (res['action'] == 'new_customer') {
+        // "naya customer Tariq": the form opens filled in; the customer is saved only when Add is tapped
+        _say(_voiceReply ?? '');
+        final nc = res['new_customer'] is Map ? Map<String, dynamic>.from(res['new_customer'] as Map) : const {};
+        await _addCustomer(name: nc['name'] as String?, phone: nc['phone'] as String?);
+        _refresh();
+      } else if (res['action'] == 'checkout' && res['ok'] == true) {
         _say(res['reply'] as String? ?? '');
         _openCheckout();
       } else {

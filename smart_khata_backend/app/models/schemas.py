@@ -448,6 +448,7 @@ class CartVoiceResponse(ApiModel):
     paid_now: Optional[float] = None
     needs_customer: bool = False
     options: List[dict] = []
+    new_customer: Optional[dict] = None  # name and phone for the app's Add Customer form (action new_customer)
 
 
 class VoiceIntentResponse(ApiModel):
