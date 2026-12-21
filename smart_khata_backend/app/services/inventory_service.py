@@ -1,7 +1,7 @@
 import uuid
 from typing import List, Optional, Dict, Any
 from app.database import get_database, run_transaction
-from app.models.schemas import ProductCreate, ProductUpdate, SupplierCreate, utc_now_iso
+from app.models.schemas import ProductCreate, ProductUpdate, SupplierCreate, clean_aliases, utc_now_iso
 from app.services.cashbook_service import WALLETS
 
 async def create_product(data: ProductCreate) -> Dict[str, Any]:
@@ -30,6 +30,7 @@ def _format_product(p: Dict[str, Any]) -> Dict[str, Any]:
         "supplier_id": p.get("supplier_id"),
         "barcode": p.get("barcode"),
         "updated_at": str(p.get("updated_at") or utc_now_iso()),
+        "aliases": [str(a) for a in (p.get("aliases") or []) if a],
     }
 
 async def get_products(
@@ -78,6 +79,26 @@ async def update_product(product_id: str, updates: ProductUpdate) -> Optional[Di
     if res.matched_count == 0:
         return None
     return await get_product_by_id(product_id)
+
+async def add_product_alias(product_id: str, alias: str) -> Optional[Dict[str, Any]]:
+    """Adds one other name for a product (voice: the shopkeeper picked what a spoken word meant). A name another
+    product of the shop already has is moved to this product, so each name means one product."""
+    db = get_database()
+    product = await db["products"].find_one({"_id": product_id})
+    if not product:
+        return None
+    alias = clean_aliases([alias])[0] if clean_aliases([alias]) else ""
+    if not alias:
+        return _format_product(product)
+    others = await db["products"].find({}).to_list(length=None)
+    for o in others:
+        if o["_id"] != product_id and any(a.lower() == alias.lower() for a in (o.get("aliases") or [])):
+            kept = [a for a in o.get("aliases") or [] if a.lower() != alias.lower()]
+            await db["products"].update_one({"_id": o["_id"]}, {"$set": {"aliases": kept, "updated_at": utc_now_iso()}})
+    names = clean_aliases(list(product.get("aliases") or []) + [alias])
+    await db["products"].update_one({"_id": product_id}, {"$set": {"aliases": names, "updated_at": utc_now_iso()}})
+    return await get_product_by_id(product_id)
+
 
 def _average_cost(old_stock: float, old_cost: float, added_qty: float, new_cost: float) -> float:
     """Buying price after adding stock: the average of the stock on hand and the new stock, weighted by quantity

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/product_names.dart';
 import '../models/product.dart';
 import '../core/database_helper.dart';
 import '../core/stock_rules.dart';
@@ -116,6 +117,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final isEditing = product != null;
     final nameController = TextEditingController(text: product?.name ?? '');
     final urduNameController = TextEditingController(text: product?.urduName ?? '');
+    final otherNamesController = TextEditingController(text: formatOtherNames(product?.aliases ?? const []));
+    var otherNamesTouched = false; // sent only when typed, so a product loaded offline keeps its names
     final buyingPriceController = TextEditingController(
       text: product != null ? product.buyingPrice.toStringAsFixed(0) : '',
     );
@@ -202,6 +205,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     decoration: const InputDecoration(
                       hintText: 'مثال: سپر باسمتی چاول',
                       prefixIcon: Icon(Icons.translate, color: AppConstants.textMuted),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Other names customers use, for voice ("chol, kainat, ٹوٹا چاول")
+                  Text('Other names for voice (دوسرے نام)', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const SizedBox(height: 4),
+                  TextField(
+                    key: const Key('other_names'),
+                    controller: otherNamesController,
+                    onChanged: (_) => otherNamesTouched = true,
+                    decoration: const InputDecoration(
+                      hintText: 'e.g. chol, kainat, ٹوٹا چاول (comma between names)',
+                      prefixIcon: Icon(Icons.record_voice_over_outlined, color: AppConstants.textMuted),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -368,6 +385,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                   'selling_price': sellPrice,
                                   'current_stock': stock,
                                   'low_stock_threshold': threshold,
+                                  if (!isEditing || otherNamesTouched) 'aliases': parseOtherNames(otherNamesController.text),
                                 };
 
                                 if (isEditing) {

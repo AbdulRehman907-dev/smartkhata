@@ -131,12 +131,18 @@ _UNIT_OF: Dict[str, str] = _words({
     "litre": "litre liter litres liters ltr لیٹر", "ml": "ml millilitre milliliter",
     "piece": "piece pieces pc pcs adad dana daana nag دانہ دانے عدد نگ", "dozen": "dozen darjan darjun درجن",
     "packet": "packet packets pkt paket pack پیکٹ", "bori": "bori boriyan bag بوری بوریاں",
-    "box": "box dabba dabbe ڈبہ ڈبے ڈبا", "bottle": "bottle botal بوتل", "paao": "paao pao paav پاؤ پاو",
+    "box": "box dabba dabbe ڈبہ ڈبے ڈبا", "bottle": "bottle botal بوتل", "paao": "paao pao paav paa پاؤ پاو",
+    # Old weights still said in shops, and a tray of eggs (22 Dec 2026)
+    "seer": "seer ser سیر", "chatank": "chatank chatak chhatank chhatak چھٹانک چھٹانک", "mann": "mann maund",
+    "tray": "tray trey ٹرے",
 })
-_MASS = {"kg": 1.0, "gram": 0.001, "paao": 0.25, "bori": 50.0}  # 1 bori = 50 kg, 1 paao = a quarter
+# 1 bori = 50 kg, 1 paao = a quarter, 1 seer = 1 kg as shops use it today (the old seer was 0.93 kg),
+# 1 chatank = a sixteenth of a seer, 1 mann (maund) = 40 seer, 1 tray = 30 eggs
+_MASS = {"kg": 1.0, "gram": 0.001, "paao": 0.25, "bori": 50.0, "seer": 1.0, "chatank": 0.0625, "mann": 40.0}
 _VOLUME = {"litre": 1.0, "ml": 0.001, "paao": 0.25}
-_COUNT = {"piece": 1.0, "dozen": 12.0}
-_BASE_FACTOR = {"gram": 0.001, "ml": 0.001, "paao": 0.25, "dozen": 12.0, "bori": 50.0}
+_COUNT = {"piece": 1.0, "dozen": 12.0, "tray": 30.0}
+_BASE_FACTOR = {"gram": 0.001, "ml": 0.001, "paao": 0.25, "dozen": 12.0, "bori": 50.0, "chatank": 0.0625,
+                "mann": 40.0, "tray": 30.0}
 _WHOLE_UNITS = {"piece", "packet", "box", "bottle"}  # cannot be sold in parts
 _PRODUCT_UNITS = {"kg", "litre", "piece", "packet", "bori", "gram", "dozen", "box"}  # units the app offers
 
@@ -175,6 +181,30 @@ _PRODUCT_GROUPS = [
     ({"egg", "eggs", "anda", "anday", "انڈے", "انڈا"}, {"anda", "anday", "ande", "andey", "انڈے", "انڈا", "egg", "eggs"}),
     ({"salt", "namak", "نمک"}, {"namak", "نمک", "salt"}),
 ]
+# Punjabi and other everyday names for the same goods (22 Dec 2026): "chol" (rice), "loon" (salt), "gheo" (ghee),
+# "chaa" (tea). They count like the names above, so a shop's rice is found when a customer says "chol". A shop adds
+# its own names on each product (product "aliases"); USE_REGIONAL_NAMES is only switched off to measure the gain.
+_REGIONAL_NAMES = [
+    ({"rice", "chawal", "چاول", "basmati"}, {"chol", "chool", "chaol", "chawl", "chaawl", "chowl", "چاؤل", "چوَل", "چوول"}),
+    ({"sugar", "cheeni", "chini", "چینی"}, {"shakkar", "chinni", "cheenee", "کھنڈ", "khand"}),
+    ({"salt", "namak", "نمک"}, {"loon", "lun", "loun", "loonh", "لون", "لوݨ", "لوں"}),
+    ({"ghee", "ghi", "گھی", "banaspati"}, {"gheo", "ghio", "gheu", "گھیو"}),
+    ({"tea", "chai", "chaye", "patti", "پتی", "چائے"}, {"chaa", "chaah", "چاء", "چاہ"}),
+    ({"milk", "doodh", "دودھ"}, {"duddh", "dudd", "دُدھ", "ددھ"}),
+    ({"egg", "eggs", "anda", "anday", "انڈے", "انڈا"}, {"aanday", "aande", "aanda", "aandey", "آنڈے", "آنڈا"}),
+    ({"atta", "aata", "flour", "wheat", "آٹا"}, {"ata", "aataa", "ataa"}),
+    ({"daal", "dal", "lentil", "lentils", "دال"}, {"dall", "daal"}),
+    ({"soap", "sabun", "صابن"}, {"saboon", "sabon"}),
+]
+USE_REGIONAL_NAMES = True
+
+
+def _product_groups() -> List[Tuple[Set[str], Set[str]]]:
+    if not USE_REGIONAL_NAMES:
+        return _PRODUCT_GROUPS
+    return _PRODUCT_GROUPS + _REGIONAL_NAMES
+
+
 # Roman spelling -> Urdu spelling of product words, so "cheeni" matches a product named "چینی".
 _PRODUCT_WORDS = {
     "cheeni": "چینی", "chini": "چینی", "chawal": "چاول", "chaawal": "چاول", "atta": "آٹا", "aata": "آٹا", "tel": "تیل",
@@ -728,16 +758,18 @@ def _expand_product_words(words: Set[str]) -> Set[str]:
 
 
 def _product_score(words: Set[str], p: Dict[str, Any]) -> int:
-    """Full name said: 100+; otherwise 10 per word of the name said; +1 when its kind ('cheeni') is said."""
-    eng, urdu = _sig_words(p.get("name") or ""), _sig_words(p.get("urdu_name") or "")
+    """Full name (or one of the shop's other names for it) said: 100+; otherwise 10 per word of the names said;
+    +1 when its kind ('cheeni', 'chol') is said."""
+    names = [_sig_words(p.get("name") or ""), _sig_words(p.get("urdu_name") or "")]
+    names += [_sig_words(a) for a in (p.get("aliases") or []) if isinstance(a, str)]
     score = 0
-    for ws in (eng, urdu):
+    for ws in names:
         if ws and all(w in words for w in ws):
             score = max(score, 100 + len(ws))
+    own = {w for ws in names for w in ws}
     if not score:
-        score = 10 * len({w for w in eng + urdu if w in words})
-    own = set(eng + urdu)
-    if any(keys & own and aliases & words for keys, aliases in _PRODUCT_GROUPS):
+        score = 10 * len({w for w in own if w in words})
+    if any(keys & own and aliases & words for keys, aliases in _product_groups()):
         score += 1
     return score
 
@@ -908,6 +940,13 @@ def _line_items(tokens: List[str], products: List[Dict[str, Any]]) -> _Lines:
                     f"({name} is stocked in {unit}, not {spoken}. Please say the quantity in {unit}.)")
                 return True
             qty = converted
+            # "6 ande" for eggs stocked in dozens: six eggs (half a dozen), not six dozen
+            if spoken is None and unit == "dozen":
+                exact_cost = qty * price / 12.0
+                qty = math.ceil(qty / 12.0 * 1000 - 1e-6) / 1000  # rounded up, so only a discount evens it out
+                if abs(qty * price - exact_cost) > 1e-9:  # 2 eggs = 0.167 dozen: bill the 2 eggs exactly
+                    out.rounding += qty * price - exact_cost
+                    out.worth_used = True
         qty = round(qty, 3)
         if unit in _WHOLE_UNITS and abs(qty - round(qty)) > 1e-9:
             out.problems.append(f"⚠️ {name} پورے {unit} میں بکتا ہے۔ ({name} is sold in whole {unit}s.)")
@@ -3214,6 +3253,13 @@ async def classify_and_execute_intent(
     (with its plan); with execute=True it carries out the plan that was confirmed, or raises
     VoiceActionChanged when the command no longer gives that plan."""
     raw_text = _apply_context(_clean_text(text), context)
+    # Misheard or regional product words ("chawl", "chaawl") are read as the shop's own words first (22 Dec 2026)
+    products = await get_products()
+    customers = await get_customers()
+    staff = await get_employees()
+    from app.services.product_matcher import correct_text
+    people = [w for r in customers + staff for w in _name_tokens(r.get("name") or "")]
+    raw_text, _, _ = correct_text(raw_text, products, people)
     cmd = _Cmd(raw_text, user, execute, action_id, expected_plan)
     can_answer = (context or {}).get("can_answer")
     if isinstance(can_answer, list):  # sent by the app from build 7; older apps get no detail questions
@@ -3225,10 +3271,9 @@ async def classify_and_execute_intent(
         predicted = "unknown"
 
     from app.services.inventory_service import get_suppliers
-    cmd.products = await get_products()
+    cmd.products = products
     cmd.name_words = _people_words(cmd.tokens, cmd.products)
-    cmd.customers = await get_customers()
-    staff = await get_employees()
+    cmd.customers = customers
     cmd.employees = [e for e in staff if e.get("active", True)]
     cmd.inactive_employees = [e for e in staff if not e.get("active", True)]
     cmd.suppliers = await get_suppliers()

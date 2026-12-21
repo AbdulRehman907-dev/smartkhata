@@ -83,7 +83,8 @@ async def cart_command(
     Nothing is saved: the app saves the whole cart as one order once it is confirmed at checkout."""
     cart = [line.model_dump() for line in payload.cart]
     return await interpret_cart_command(payload.text, cart, payload.customer_id, user=current_user,
-                                        walk_in_name=payload.walk_in_name)
+                                        walk_in_name=payload.walk_in_name, discount=payload.discount,
+                                        prefer=payload.prefer.model_dump() if payload.prefer else None)
 
 
 @router.post("/stt-intent", response_model=VoiceIntentResponse)

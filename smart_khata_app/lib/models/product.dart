@@ -10,6 +10,9 @@ class Product {
   final double lowStockThreshold;
   final String? supplierId;
   final String updatedAt;
+  /// Other names the shop uses for it in voice commands ("chol", "kainat"). From the server only: not kept on the
+  /// phone (voice needs the server anyway).
+  final List<String> aliases;
 
   Product({
     required this.id,
@@ -23,6 +26,7 @@ class Product {
     required this.lowStockThreshold,
     this.supplierId,
     required this.updatedAt,
+    this.aliases = const [],
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
@@ -38,6 +42,7 @@ class Product {
       lowStockThreshold: (json['low_stock_threshold'] as num?)?.toDouble() ?? 5.0,
       supplierId: json['supplier_id'],
       updatedAt: json['updated_at'] ?? '',
+      aliases: (json['aliases'] is List) ? [for (final a in json['aliases'] as List) a.toString()] : const [],
     );
   }
 

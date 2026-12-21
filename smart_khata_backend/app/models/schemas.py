@@ -57,6 +57,21 @@ class PartnerCreate(ApiModel):
     password: str
 
 # Product & Stock
+def clean_aliases(names: Optional[List[str]]) -> Optional[List[str]]:
+    """Other names a product is asked for by ('chol', 'sella', 'ٹوٹا چاول'): trimmed, at most 40 characters each,
+    no repeats (case ignored), at most 30."""
+    if names is None:
+        return None
+    out: List[str] = []
+    seen = set()
+    for n in names:
+        n = " ".join(str(n or "").split())[:40]
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return out[:30]
+
+
 class ProductCreate(ApiModel):
     name: str
     urdu_name: Optional[str] = None
@@ -67,6 +82,12 @@ class ProductCreate(ApiModel):
     current_stock: float = 0.0
     low_stock_threshold: float = 5.0
     supplier_id: Optional[str] = None
+    aliases: List[str] = Field(default_factory=list, max_length=60)  # other names for voice (22 Dec 2026)
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, v):
+        return clean_aliases(v)
 
 class ProductUpdate(ApiModel):
     name: Optional[str] = None
@@ -78,6 +99,17 @@ class ProductUpdate(ApiModel):
     current_stock: Optional[float] = None
     low_stock_threshold: Optional[float] = None
     supplier_id: Optional[str] = None
+    aliases: Optional[List[str]] = Field(None, max_length=60)  # replaces the list when sent
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, v):
+        return clean_aliases(v)
+
+
+class ProductAlias(ApiModel):
+    """One more name for a product, learnt when the shopkeeper picks the product a spoken word meant."""
+    alias: str = Field(..., min_length=1, max_length=40)
 
 class StockAdjustment(ApiModel):
     product_id: str
@@ -101,6 +133,7 @@ class ProductResponse(ApiModel):
     supplier_id: Optional[str] = None
     barcode: Optional[str] = None
     updated_at: Optional[str] = ""
+    aliases: List[str] = []
 
 # Supplier & Purchase Orders
 class SupplierCreate(ApiModel):
@@ -433,10 +466,18 @@ class CartVoiceRequest(ApiModel):
     cart: List[CartLine] = Field(default_factory=list, max_length=200)
     customer_id: Optional[str] = None
     walk_in_name: Optional[str] = Field(None, max_length=80)  # the walk-in name the app already has
+    discount: float = Field(0.0, ge=0)  # the discount already on the bill (Rs.)
+    # The product a spoken word meant, picked by the shopkeeper after "did you mean ...?" / "which one?"
+    prefer: Optional["PreferProduct"] = None
+
+
+class PreferProduct(ApiModel):
+    word: str = Field(..., min_length=1, max_length=40)
+    product_id: str
 
 
 class CartVoiceResponse(ApiModel):
-    action: str  # add, set, remove, clear, customer, checkout, none
+    action: str  # add, set, remove, clear, discount, payment, customer, new_customer, checkout, none
     ok: bool
     reply: str
     cart: List[dict]
@@ -449,6 +490,9 @@ class CartVoiceResponse(ApiModel):
     needs_customer: bool = False
     options: List[dict] = []
     new_customer: Optional[dict] = None  # name and phone for the app's Add Customer form (action new_customer)
+    discount: Optional[float] = None  # the new discount on the bill (action discount), else unchanged
+    unknown_word: Optional[str] = None  # the spoken word no product was sure for (options: what it may mean)
+    learn: bool = False  # the app should offer to remember unknown_word as a name of the product picked
 
 
 class VoiceIntentResponse(ApiModel):
@@ -514,3 +558,6 @@ class BackupExportData(ApiModel):
     payroll_runs: List[dict] = []
     leave_requests: List[dict] = []
     wallet_transfers: List[dict] = []
+
+
+CartVoiceRequest.model_rebuild()

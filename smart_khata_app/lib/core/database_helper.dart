@@ -228,6 +228,26 @@ class DatabaseHelper {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// A sale queued offline lowers the stock and raises the khata kept on the phone at once (SRS Table 4.17:
+  /// provisional until sync), so the next sale cannot sell what is already gone. The server's figures replace
+  /// these at the next sync.
+  Future<void> applyOfflineSale(Map<String, dynamic> order) async {
+    final db = await instance.database;
+    if (db == null) return;
+    await db.transaction((txn) async {
+      for (final raw in (order['line_items'] as List? ?? const [])) {
+        final line = Map<String, dynamic>.from(raw as Map);
+        await txn.rawUpdate('UPDATE products SET current_stock = MAX(0, current_stock - ?) WHERE id = ?',
+            [(line['quantity'] as num?)?.toDouble() ?? 0.0, line['product_id']]);
+      }
+      final customerId = order['customer_id'];
+      final onKhata = (order['amount_added_to_khata'] as num?)?.toDouble() ?? 0.0;
+      if (customerId != null && onKhata > 0) {
+        await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [onKhata, customerId]);
+      }
+    });
+  }
+
   Future<List<Map<String, dynamic>>> getPendingOrders() async {
     final db = await instance.database;
     if (db == null) return [];

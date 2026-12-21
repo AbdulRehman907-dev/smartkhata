@@ -16,6 +16,7 @@ class PosCartPanel extends StatelessWidget {
   final String customerLabel;
   final VoidCallback? onCustomerTap;
   final double maxListHeight;
+  final double discount; // on the whole bill; the total shown is after it
 
   const PosCartPanel({
     super.key,
@@ -28,6 +29,7 @@ class PosCartPanel extends StatelessWidget {
     required this.customerLabel,
     this.onCustomerTap,
     this.maxListHeight = 190,
+    this.discount = 0.0,
   });
 
   @override
@@ -95,10 +97,19 @@ class PosCartPanel extends StatelessWidget {
                 const Text('Total:', style: TextStyle(color: AppConstants.charcoal, fontWeight: FontWeight.bold, fontSize: 17)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Rs. ${formatQty(cart.subtotal)}',
-                      key: const Key('cart_total'),
-                      style: GoogleFonts.instrumentSerif(
-                          color: AppConstants.mutedTerracotta, fontWeight: FontWeight.bold, fontSize: 24)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Rs. ${formatQty((cart.subtotal - discount).clamp(0.0, double.infinity))}',
+                          key: const Key('cart_total'),
+                          style: GoogleFonts.instrumentSerif(
+                              color: AppConstants.mutedTerracotta, fontWeight: FontWeight.bold, fontSize: 24)),
+                      if (discount > 0 && lines.isNotEmpty)
+                        Text('after Rs. ${formatQty(discount)} discount',
+                            key: const Key('cart_discount'),
+                            style: const TextStyle(color: AppConstants.textMuted, fontSize: 11)),
+                    ],
+                  ),
                 ),
                 SizedBox(
                   height: 48,

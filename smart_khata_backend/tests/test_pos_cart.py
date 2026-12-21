@@ -349,3 +349,97 @@ async def test_new_customer_who_is_already_in_the_list(client, owner_headers, sh
 async def test_product_before_ko_is_not_taken_for_a_name(client, owner_headers, shop):
     res = await _cart(client, owner_headers, "cheeni ko 3 kilo kar do", [{"product_id": shop["Sugar"], "quantity": 2}])
     assert res["action"] == "set" and _qty(res, shop, "Sugar") == 3 and res["walk_in_name"] is None
+
+
+# ---------------------------------------------------------------------------
+# 22 Dec 2026: payment and discount by voice, one item instead of another, the credit limit, and a command that
+# cannot be carried out leaving the cart as it was
+# ---------------------------------------------------------------------------
+CART2 = lambda ids: [{"product_id": ids["Sugar"], "quantity": 2}, {"product_id": ids["Basmati Rice"], "quantity": 1}]  # noqa: E731
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,wallet", [("cash", "cash"), ("jazzcash se", "jazzcash"), ("easypaisa se dega", "easypaisa"),
+                                         ("کیش", "cash")])
+async def test_payment_said_alone_sets_the_wallet(client, owner_headers, shop, text, wallet):
+    res = await _cart(client, owner_headers, text, CART2(shop))
+    assert res["ok"] and res["action"] == "payment" and res["payment_method"] == wallet, (text, res)
+    assert _qty(res, shop, "Sugar") == 2 and res["total"] == 600
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,method,paid", [
+    ("udhaar pe likh do", "credit", None), ("200 abhi baqi udhaar", "partial", 200), ("300 diye baqi khate mein", "partial", 300),
+    ("bas 200 abhi baqi udhaar", "partial", 200),
+])
+async def test_credit_and_part_payment_said_for_a_customer(client, owner_headers, shop, text, method, paid):
+    res = await _cart(client, owner_headers, text, CART2(shop), customer_id=shop["Noor Bibi"])
+    assert res["ok"] and res["payment_method"] == method and res["paid_now"] == paid, (text, res)
+    assert res["customer"]["id"] == shop["Noor Bibi"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["udhaar", "200 abhi baqi udhaar"])
+async def test_credit_said_for_a_walk_in_is_refused(client, owner_headers, shop, text):
+    res = await _cart(client, owner_headers, text, CART2(shop))
+    assert not res["ok"] and res["needs_customer"] and res["payment_method"] is None
+    assert _qty(res, shop, "Sugar") == 2
+
+
+@pytest.mark.asyncio
+async def test_known_customer_and_khata_in_one_command(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "Noor Bibi ke khate mein", CART2(shop))
+    assert res["ok"] and res["customer"]["id"] == shop["Noor Bibi"] and res["payment_method"] == "credit"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,discount", [("50 rupay discount", 50), ("discount 50", 50), ("10 percent discount", 60),
+                                           ("100 ki riayat", 100), ("discount hata do", 0)])
+async def test_discount_by_voice(client, owner_headers, shop, text, discount):
+    res = await _cart(client, owner_headers, text, CART2(shop))
+    assert res["ok"] and res["action"] == "discount" and res["discount"] == discount, (text, res)
+    assert _qty(res, shop, "Sugar") == 2 and _qty(res, shop, "Basmati Rice") == 1
+
+
+@pytest.mark.asyncio
+async def test_discount_more_than_the_bill_is_refused(client, owner_headers, shop):
+    res = await _cart(client, owner_headers, "5000 ki riayat", CART2(shop))
+    assert not res["ok"] and res["discount"] is None
+
+
+@pytest.mark.asyncio
+async def test_checkout_read_back_counts_the_discount(client, owner_headers, shop):
+    r = await client.post("/api/ai/cart", json={"text": "bas", "cart": CART2(shop), "discount": 100}, headers=owner_headers)
+    res = r.json()
+    assert res["ok"] and res["action"] == "checkout" and "Rs. 500" in res["reply"] and "discount" in res["reply"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,new,qty", [("chawal ki jagah anday", "Eggs", 1), ("chawal ki jagah 3 kilo daal", "Masoor Daal", 3),
+                                          ("2 litre oil instead of rice", "Cooking Oil", 2)])
+async def test_one_item_instead_of_another(client, owner_headers, shop, text, new, qty):
+    res = await _cart(client, owner_headers, text, CART2(shop))
+    assert res["ok"] and res["action"] == "set", (text, res)
+    assert _qty(res, shop, "Basmati Rice") is None and _qty(res, shop, new) == qty and _qty(res, shop, "Sugar") == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["chawal ki jagah 2 kilo cheeni", "2 kilo chawal aur 300 kilo cheeni"])
+async def test_a_command_that_fails_leaves_the_cart_as_it_was(client, owner_headers, shop, text):
+    res = await _cart(client, owner_headers, text, CART2(shop))
+    assert not res["ok"], (text, res)
+    assert _qty(res, shop, "Sugar") == 2 and _qty(res, shop, "Basmati Rice") == 1 and res["total"] == 600
+
+
+@pytest.mark.asyncio
+async def test_credit_limit_warns_the_owner_and_stops_an_employee(client, owner_headers, employee_headers, shop):
+    r = await client.post("/api/customers", json={"name": "Kamran", "phone": "03001239876", "opening_balance": 0,
+                                                  "credit_limit": 500}, headers=owner_headers)
+    kamran = r.json()["id"]
+    owner = await _cart(client, owner_headers, "bas udhaar", CART2(shop), customer_id=kamran)
+    assert owner["ok"] and owner["payment_method"] == "credit" and "credit limit" in owner["reply"]
+    staff = await _cart(client, employee_headers, "bas udhaar", CART2(shop), customer_id=kamran)
+    assert not staff["ok"] and "Only the owner" in staff["reply"]
+    within = await _cart(client, employee_headers, "bas udhaar", [{"product_id": shop["Sugar"], "quantity": 2}],
+                         customer_id=kamran)
+    assert within["ok"] and "credit limit" not in within["reply"]

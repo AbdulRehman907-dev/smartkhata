@@ -260,6 +260,48 @@ Phone findings rechecked in the web build (owner, 5 Dec 2026, in-memory backend)
 
 22. **New Sale with one open cart, and walk-in customers (16–17 Dec 2026).** The POS saved one order per voice command and had no way to build one order item by item, change or remove an item, or sell to someone not in the customer list. Now the cart stays open: items are added by touch (+, or a tap for an exact quantity) or by voice on the POS screen ("2 kilo chawal daal do", "3 kilo cheeni bhi", "cheeni 2 kilo kar do", "chawal hata do", "sab hata do", in Urdu, Roman Urdu, Punjabi and English), and "bas" / "bill bana do" reads the whole cart back once before it is saved as one order (same offline queue and client_id as before). Nothing is saved and no stock moves before that. Voice uses the new `POST /api/ai/cart`, rules on top of the sale reader; the intent model is unchanged. A customer not in the list is a walk-in: the order keeps their name (typed, or "naam Ahmed hai", "Tariq ke liye", "Tariq ko 2 kilo cheeni do"), no customer record is made, and it must be paid in full; credit or part payment is refused with an offer to add the customer ("naya customer Tariq" opens the Add Customer form filled in). Tests: `tests/test_pos_cart.py` (72) and `smart_khata_app/test/pos_cart_test.dart` (16). Checked in the web build against the in-memory backend (touch: add, change, remove, walk-in refused credit, walk-in cash sale saved once; voice phrases sent to the server). The microphone itself needs a phone.
 
+23. **POS review (22 Dec 2026).** Problems found in the New Sale screen and fixed:
+    - **Two phones could lose a sale.** The sale's client_id was only the time in milliseconds; two phones saving in the same millisecond gave the same id, and the server kept the first and took the second for a repeat. It now ends in 10 random letters.
+    - **An offline sale did not lower the stock on the phone,** so the next offline sale could sell stock that was already gone. The queued sale now lowers the saved stock and raises the customer's saved khata at once; the server's figures replace them at the next sync (SRS Table 4.17).
+    - **No discount.** Checkout has a discount field, and voice takes "50 rupay discount", "discount 50", "10 percent discount", "100 ki riayat" and "discount hata do". The cart total, the read-back and the order all count it.
+    - **Payment said without "bas" was not understood.** "cash", "jazzcash se", "udhaar", "200 abhi baqi udhaar", "300 diye baqi khate mein" and "Ali ke khate mein" now set the payment; "bas 200 abhi baqi udhaar" was read as all on credit and is now Rs. 200 paid, the rest on the khata. Credit for a walk-in is refused as before.
+    - **A command that failed half-way still changed the cart** ("chawal ki jagah 2 kilo cheeni" set the rice to 2 kg, then asked how much sugar). A refused command now leaves the cart exactly as it was. "chawal ki jagah anday" / "2 litre oil instead of rice" now swap the item.
+    - **Credit limit was only checked when saving.** The read-back and the checkout sheet now warn the owner when a bill takes the khata past the limit, and stop an employee before saving (only the owner can go past it, as the server already required).
+    - **Employees saw "Due Rs. 0"** for every customer in the picker (the server hides balances from them); the picker now shows only the phone number to an employee.
+    - **One tap per spoken command.** The mic now stays on hands-free after one tap: it listens again after each spoken reply until "bas", then listens for "haan" at checkout, where anything else ("jazzcash se", "cheeni hata do") is taken as a cart command. It stops on a tap, after silence, or when the sale is saved. A new customer's form still needs a tap on Add.
+    - The sale could be saved twice if "haan" and the button came together; the second is now ignored.
+
+    Tests: `tests/test_pos_cart.py` (96, 24 new), `smart_khata_app/test/pos_cart_test.dart` (20, 4 new). Checked in the web build against the in-memory backend: Rs. 100 discount typed at checkout, total and cart panel Rs. 1200, owner warned that Kamran's khata goes to Rs. 1500 past his Rs. 1000 limit, the sale saved once with the new client_id, discount 100 and Rs. 1200 on khata, stock lowered. Hands-free listening needs a phone.
+
+### 24. Product names and loose goods in voice (22 Dec 2026)
+
+A product can have many names ("chawal", "chol", "kainat") and is said in Urdu, Roman Urdu or Punjabi, often misspelt
+by the phone's speech recogniser. Four layers now find it:
+
+1. **Other names per product**: typed on Add / Edit Product ("Other names for voice"), saved in `aliases`.
+2. **Learnt names**: when voice asks "Did you mean ...?" the shopkeeper taps the product; the owner can tick
+   "remember" and the word is saved as that product's name (`POST /api/products/{id}/aliases`, owner only;
+   a name taught for another product moves there).
+3. **Per-shop spelling matcher** (`app/services/product_matcher.py`): character n-gram TF-IDF over the shop's own
+   product words. Close words are read as the shop's word; weaker ones ask "did you mean". Customer names and
+   command words are never changed. Thresholds chosen on the dev set only.
+4. **Punjabi and everyday names**: chol / chaul, khand / shakkar, loon, gheo, chaa, duddh, aanday ...
+
+Loose goods: grams, pao / paa, chatank, seer, maund, bori, ml, half and quarter words, dozen, a tray of eggs (30);
+"6 ande" for eggs stocked in dozens is six eggs; Rs. amounts and loose eggs cost exactly what was said.
+
+Product-name test set (`ml/intent_dataset/product_match_eval.py`, 17-product shop with two rices and two daals):
+
+| Setup | dev (60) right / right or one tap | final (97) right / right or one tap | final wrong |
+|---|---|---|---|
+| A word lists only (before) | 66.7% / 68.3% | 59.8% / 62.9% | 0.0% |
+| B + Punjabi names | 83.3% / 85.0% | 76.3% / 79.4% | 0.0% |
+| C + spelling matcher | 93.3% / 100% | 90.7% / 95.9% | 1.0% |
+| D + shop's other names | 93.3% / 100% | 90.7% / 96.9% | 0.0% |
+
+Whole voice system unchanged: final_eval 95.4%, fresh_eval 96.7%.
+Tests: `tests/test_product_names.py` (44), `test/pos_cart_test.dart` (other names).
+
 ## Not covered
 
 - TC-23: usability with 5 real shopkeepers.

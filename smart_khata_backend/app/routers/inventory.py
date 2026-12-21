@@ -1,9 +1,9 @@
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Query  # type: ignore
-from app.models.schemas import ProductCreate, ProductUpdate, StockAdjustment, ProductResponse
+from app.models.schemas import ProductAlias, ProductCreate, ProductUpdate, StockAdjustment, ProductResponse
 from app.auth.dependencies import get_current_user, require_owner, require_employee_or_owner
 from app.services.inventory_service import (
-    create_product, get_products, get_product_by_id, update_product, adjust_stock, delete_product
+    add_product_alias, create_product, get_products, get_product_by_id, update_product, adjust_stock, delete_product
 )
 
 router = APIRouter(prefix="/api/products", tags=["Inventory"])
@@ -36,6 +36,19 @@ async def get_product(
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
     return prod
+
+@router.post("/{product_id}/aliases", response_model=ProductResponse)
+async def learn_product_name(
+    product_id: str,
+    data: ProductAlias,
+    current_user: dict = Depends(require_owner)
+):
+    """Remembers a spoken word as one more name for the product ('chol' for Sella Rice)."""
+    prod = await add_product_alias(product_id, data.alias)
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    return prod
+
 
 @router.put("/{product_id}", response_model=ProductResponse)
 async def edit_product(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_khata_app/core/pos_cart.dart';
+import 'package:smart_khata_app/core/product_names.dart';
 import 'package:smart_khata_app/models/customer.dart';
 import 'package:smart_khata_app/models/product.dart';
 import 'package:smart_khata_app/screens/pos_cart_panel.dart';
@@ -207,6 +208,80 @@ void main() {
       expect(edited?.product.id, 'sugar');
       await tester.tap(find.byKey(const Key('cart_checkout')));
       expect(checkedOut, isTrue);
+    });
+  });
+
+  group('22 Dec 2026 fixes', () {
+    test('every sale gets its own client_id, even in the same millisecond', () {
+      final now = DateTime(2026, 12, 22, 10);
+      final ids = {for (var i = 0; i < 200; i++) newClientId(now)};
+      expect(ids.length, 200);
+      expect(ids.first, startsWith('order_${now.millisecondsSinceEpoch}_'));
+    });
+
+    test('a discount lowers the total, the khata share and the read-back', () {
+      final cart = PosCart()
+        ..add(rice, 2)
+        ..add(sugar, 3); // Rs. 1050
+      final order = buildOrderPayload(
+          cart: cart, mode: PayMode.credit, wallet: 'cash', clientId: 'c1', now: DateTime(2026), customer: ali, discount: 50);
+      expect(order['subtotal'], 1050);
+      expect(order['discount'], 50);
+      expect(order['total_amount'], 1000);
+      expect(order['amount_added_to_khata'], 1000);
+      expect(readBack(cart: cart, mode: PayMode.full, wallet: 'cash', discount: 50), contains('Total Rs. 1000 (discount Rs. 50)'));
+      expect(checkoutProblem(cart: cart, mode: PayMode.full, discount: 2000), contains('discount'));
+    });
+
+    test('credit limit: the owner may go past it, an employee may not', () {
+      final limited = Customer(
+          id: 'k', name: 'Kamran', phone: '', address: '', type: 'regular', balanceDue: 300, creditLimit: 1000, updatedAt: '');
+      final cart = PosCart()..add(rice, 3); // Rs. 900 -> khata 1200
+      expect(khataAmount(cart: cart, mode: PayMode.credit), 900);
+      expect(khataAmount(cart: cart, mode: PayMode.partial, paidNow: 400), 500);
+      expect(overCreditLimit(limited, 900), 1200);
+      expect(overCreditLimit(limited, 500), isNull);
+      expect(overCreditLimit(ali, 99999), isNull); // no limit set
+      expect(checkoutProblem(cart: cart, mode: PayMode.credit, customer: limited, isOwner: true), isNull);
+      expect(checkoutProblem(cart: cart, mode: PayMode.credit, customer: limited, isOwner: false), contains('Only the owner'));
+      expect(checkoutProblem(cart: cart, mode: PayMode.partial, customer: limited, paidNow: 400, isOwner: false), isNull);
+      expect(checkoutProblem(cart: cart, mode: PayMode.full, customer: limited, isOwner: false), isNull);
+    });
+
+    testWidgets('the cart panel shows the total after the discount', (tester) async {
+      final cart = PosCart()..add(rice, 2); // Rs. 600
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: PosCartPanel(
+            cart: cart,
+            onChanged: () {},
+            onEditQuantity: (_) {},
+            onIncrement: (_) {},
+            onCheckout: () {},
+            onClear: () {},
+            customerLabel: 'Walk-in',
+            discount: 100,
+          ),
+        ),
+      ));
+      expect(find.text('Rs. 500'), findsOneWidget);
+      expect(find.byKey(const Key('cart_discount')), findsOneWidget);
+    });
+  });
+
+  group('Other names for voice (22 Dec 2026)', () {
+    test('typed names are split at commas, trimmed and kept once', () {
+      expect(parseOtherNames(' chol, Kainat ، ٹوٹا چاول,, chol \n kainat'), ['chol', 'Kainat', 'ٹوٹا چاول']);
+      expect(parseOtherNames(''), isEmpty);
+      expect(parseOtherNames('a' * 50).single.length, 40);
+      expect(formatOtherNames(['chol', 'kainat']), 'chol, kainat');
+    });
+
+    test('a product reads its other names from the server', () {
+      final p = Product.fromJson({'id': 's', 'name': 'Sella Rice', 'aliases': ['chol', 'kainat']});
+      expect(p.aliases, ['chol', 'kainat']);
+      expect(Product.fromJson({'id': 'x', 'name': 'X'}).aliases, isEmpty);
+      expect(p.toJson().containsKey('aliases'), isFalse); // the phone's table has no such column
     });
   });
 }

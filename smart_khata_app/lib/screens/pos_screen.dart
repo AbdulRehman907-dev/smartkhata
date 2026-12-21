@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/pos_cart.dart';
@@ -33,6 +34,8 @@ class _PosScreenState extends State<PosScreen> {
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _walkInController = TextEditingController();
   final TextEditingController _paidNowController = TextEditingController();
+  final TextEditingController _discountController = TextEditingController();
+  bool _isOwner = false; // only the owner sees balances and can go past a credit limit
 
   PayMode _payMode = PayMode.full;
   String _wallet = 'cash';
@@ -52,11 +55,25 @@ class _PosScreenState extends State<PosScreen> {
   Timer? _silenceTimer;
   void Function(String)? _onHeard;
   StateSetter? _sheetSetState; // the checkout sheet, while it is open
+  // Hands-free: after one tap the mic listens again after each reply, until "bas" and "haan", a tap on stop, or
+  // silence.
+  bool _handsFree = false;
+  int _confirmTries = 0;
+  // "Did you mean ...?" / "Which one?": the products a spoken word may mean, shown as buttons. The owner can let
+  // the app remember the word as one of the picked product's names (22 Dec 2026).
+  List<Map<String, dynamic>> _choices = [];
+  String? _choiceWord;
+  String? _choiceText;
+  bool _rememberChoice = false;
 
   @override
   void initState() {
     super.initState();
     _loadData();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _isOwner = (p.getString(AppConstants.userRoleKey) ?? 'employee') == 'owner');
+    });
+    _tts.awaitSpeakCompletion(true).catchError((_) => null); // so the mic opens only after the reply is spoken
   }
 
   @override
@@ -67,6 +84,7 @@ class _PosScreenState extends State<PosScreen> {
     _searchController.dispose();
     _walkInController.dispose();
     _paidNowController.dispose();
+    _discountController.dispose();
     super.dispose();
   }
 
@@ -122,6 +140,10 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   double get _paidNow => double.tryParse(_paidNowController.text.trim().replaceAll(',', '')) ?? 0.0;
+  double get _discount => double.tryParse(_discountController.text.trim().replaceAll(',', '')) ?? 0.0;
+
+  String? get _problem => checkoutProblem(
+      cart: _cart, mode: _payMode, customer: _selectedCustomer, discount: _discount, paidNow: _paidNow, isOwner: _isOwner);
 
   String get _customerLabel {
     if (_selectedCustomer != null) return _selectedCustomer!.name;
@@ -277,7 +299,7 @@ class _PosScreenState extends State<PosScreen> {
                         final c = list[i];
                         return ListTile(
                           title: Text(c.name),
-                          subtitle: Text('${c.phone} • Due Rs. ${formatQty(c.balanceDue)}'),
+                          subtitle: Text(_isOwner ? '${c.phone} • Due Rs. ${formatQty(c.balanceDue)}' : c.phone),
                           trailing: _selectedCustomer?.id == c.id ? const Icon(Icons.check, color: AppConstants.deepEmerald) : null,
                           onTap: () => Navigator.pop(ctx, c),
                         );
@@ -383,6 +405,10 @@ class _PosScreenState extends State<PosScreen> {
       _toast('Cart is empty. Add products first.');
       return;
     }
+    if (_sheetSetState != null) {  // already open ("bas" said again at checkout)
+      _refresh();
+      return;
+    }
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -402,9 +428,12 @@ class _PosScreenState extends State<PosScreen> {
 
   Widget _checkoutBody(BuildContext ctx) {
     final walkIn = _selectedCustomer == null;
-    final problem = checkoutProblem(cart: _cart, mode: _payMode, customer: _selectedCustomer, paidNow: _paidNow);
+    final problem = _problem;
     final text = readBack(cart: _cart, mode: _payMode, wallet: _wallet, customer: _selectedCustomer,
-        walkIn: _walkInController.text, paidNow: _paidNow);
+        walkIn: _walkInController.text, discount: _discount, paidNow: _paidNow);
+    final total = (_cart.subtotal - _discount).clamp(0.0, double.infinity);
+    final overLimit = overCreditLimit(_selectedCustomer,
+        khataAmount(cart: _cart, mode: _payMode, discount: _discount, paidNow: _paidNow));
     Widget chip(String label, PayMode m) => ChoiceChip(
           key: Key('pay_${m.name}'),
           label: Text(label),
@@ -440,8 +469,24 @@ class _PosScreenState extends State<PosScreen> {
                 ),
               const Divider(),
               Row(children: [
+                const Expanded(child: Text('Discount / رعایت')),
+                SizedBox(
+                  width: 110,
+                  child: TextField(
+                    key: const Key('discount'),
+                    controller: _discountController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                    textAlign: TextAlign.end,
+                    onChanged: (_) => _refresh(),
+                    decoration: const InputDecoration(isDense: true, prefixText: 'Rs. ', hintText: '0'),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              Row(children: [
                 const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                Text('Rs. ${formatQty(_cart.subtotal)}',
+                Text('Rs. ${formatQty(total)}',
                     key: const Key('checkout_total'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppConstants.mutedTerracotta)),
               ]),
@@ -515,6 +560,20 @@ class _PosScreenState extends State<PosScreen> {
             ]),
           ),
         ],
+        if (overLimit != null && _isOwner)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+                '⚠️ ${_selectedCustomer!.name}\'s khata goes to Rs. ${formatQty(overLimit)}, past the credit limit of '
+                'Rs. ${formatQty(_selectedCustomer!.creditLimit)}.',
+                key: const Key('over_limit'),
+                style: const TextStyle(color: AppConstants.mutedTerracotta, fontSize: 12)),
+          ),
+        if (_voiceReply != null && _voiceReply!.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_voiceReply!, style: TextStyle(color: _voiceOk ? AppConstants.deepEmerald : AppConstants.alertRed, fontSize: 12)),
+          ),
         const SizedBox(height: 10),
         Text(text, style: const TextStyle(color: AppConstants.textMuted, fontSize: 12)),
         const SizedBox(height: 12),
@@ -522,7 +581,7 @@ class _PosScreenState extends State<PosScreen> {
           IconButton.filledTonal(
             tooltip: 'Say "haan" to confirm',
             icon: Icon(_listening ? Icons.stop : Icons.mic),
-            onPressed: problem != null ? null : () => _listening ? _stopListening() : _listen(_confirmByVoice),
+            onPressed: () => _listening ? _stopListening() : _listen(_confirmByVoice),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -555,20 +614,45 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  void _confirmByVoice(String text) {
+  /// At checkout: "haan" saves the sale, "nahi" goes back to the cart, and anything else ("50 rupay discount",
+  /// "jazzcash se", "cheeni hata do") is a command for the cart.
+  Future<void> _confirmByVoice(String text) async {
     switch (classifyConfirmReply(text)) {
       case ConfirmReply.confirm:
-        if (checkoutProblem(cart: _cart, mode: _payMode, customer: _selectedCustomer, paidNow: _paidNow) == null &&
-            _sheetSetState != null) {
+        final problem = _problem;
+        if (problem != null) {
+          setState(() {
+            _voiceReply = problem;
+            _voiceOk = false;
+          });
+          _refresh();
+          await _say(problem);
+          _listenAgain();
+          return;
+        }
+        if (_sheetSetState != null) {
           Navigator.of(context).pop();
           _completeSale();
         }
       case ConfirmReply.cancel:
         if (_sheetSetState != null) Navigator.of(context).pop();
-        _say('ٹھیک ہے، کارٹ ویسا ہی ہے۔');
+        await _say('ٹھیک ہے، کارٹ ویسا ہی ہے۔ اگلی چیز بولیں۔');
+        _listenAgain();
       case ConfirmReply.newCommand:
-        _say('تصدیق کے لیے ہاں بولیں یا بٹن دبائیں۔');
+        await _sendCartCommand(text);
     }
+  }
+
+  /// Hands-free: opens the mic again for the next command (the checkout's "haan" while it is open).
+  Future<void> _listenAgain() async {
+    if (!_handsFree || !mounted || _listening || _isSubmitting) return;
+    if (_sheetSetState != null && ++_confirmTries > 3) {
+      setState(() => _handsFree = false);
+      return;
+    }
+    await Future.delayed(const Duration(milliseconds: 250));
+    if (!_handsFree || !mounted || _listening) return;
+    _listen(_sheetSetState != null ? _confirmByVoice : _sendCartCommand);
   }
 
   void _showReceiptDialog(Map<String, dynamic> orderData) {
@@ -689,14 +773,18 @@ class _PosScreenState extends State<PosScreen> {
 
   /// Saves the whole cart as one order: online, or queued on the phone with its client_id (SRS FR-13).
   Future<void> _completeSale() async {
-    final problem = checkoutProblem(cart: _cart, mode: _payMode, customer: _selectedCustomer, paidNow: _paidNow);
+    if (_isSubmitting) return; // the button and "haan" together save one sale
+    final problem = _problem;
     if (problem != null) {
       _toast(problem);
       return;
     }
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _handsFree = false;
+    });
     final now = DateTime.now();
-    final clientId = 'order_${now.millisecondsSinceEpoch}';
+    final clientId = newClientId(now);
     final payload = buildOrderPayload(
       cart: _cart,
       mode: _payMode,
@@ -705,6 +793,7 @@ class _PosScreenState extends State<PosScreen> {
       now: now,
       customer: _selectedCustomer,
       walkIn: _walkInController.text,
+      discount: _discount,
       paidNow: _paidNow,
     );
 
@@ -726,8 +815,15 @@ class _PosScreenState extends State<PosScreen> {
       // No connection, timeout, dropped connection or a server/proxy error: keep the
       // sale on the phone with the same client_id, so a later sync cannot duplicate it.
       await DatabaseHelper.instance.queueOfflineOrder(clientId, jsonEncode(payload));
+      await DatabaseHelper.instance.applyOfflineSale(payload);
+      final products = await DatabaseHelper.instance.getCachedProducts();
+      final customers = await DatabaseHelper.instance.getCachedCustomers();
       if (!mounted) return;
       _resetAfterSale();
+      setState(() {
+        if (products.isNotEmpty) _availableProducts = products;
+        if (customers.isNotEmpty) _customers = customers;
+      });
       _showReceiptDialog(payload);
     }
   }
@@ -738,6 +834,7 @@ class _PosScreenState extends State<PosScreen> {
       _selectedCustomer = null;
       _walkInController.clear();
       _paidNowController.clear();
+      _discountController.clear();
       _payMode = PayMode.full;
       _wallet = 'cash';
       _isSubmitting = false;
@@ -757,6 +854,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _listen(void Function(String) onHeard) async {
+    if (_listening) return;
     if (!_speechReady) {
       try {
         _speechReady = await _speech.initialize(
@@ -772,6 +870,7 @@ class _PosScreenState extends State<PosScreen> {
         _speechReady = false;
       }
       if (!_speechReady) {
+        _handsFree = false;
         _toast('Microphone permission not granted or unavailable.');
         return;
       }
@@ -825,11 +924,16 @@ class _PosScreenState extends State<PosScreen> {
     final text = _heard.trim();
     final handler = _onHeard;
     _onHeard = null;
+    if (send && text.isEmpty && _handsFree) {
+      // Nothing said: hands-free ends here; one tap on the mic starts it again
+      setState(() => _handsFree = false);
+      _sheetSetState?.call(() {});
+    }
     if (send && text.isNotEmpty && handler != null) handler(text);
   }
 
   /// One spoken command for the cart: the server reads it against the cart and sends the new cart back.
-  Future<void> _sendCartCommand(String text) async {
+  Future<void> _sendCartCommand(String text, {Map<String, dynamic>? prefer}) async {
     if (_voiceBusy) return;
     setState(() {
       _voiceBusy = true;
@@ -841,6 +945,8 @@ class _PosScreenState extends State<PosScreen> {
         'cart': _cart.toServerCart(),
         'customer_id': _selectedCustomer?.id,
         'walk_in_name': _selectedCustomer == null ? walkInName(_walkInController.text) : null,
+        'discount': _discount.clamp(0.0, double.infinity),
+        if (prefer != null) 'prefer': prefer,
       }) as Map);
       if (!mounted) return;
       final complete = _cart.replaceFrom(res['cart'] as List? ?? const [], _availableProducts);
@@ -852,6 +958,8 @@ class _PosScreenState extends State<PosScreen> {
         _selectedCustomer = null;
       }
       if (res['walk_in_name'] is String) _walkInController.text = res['walk_in_name'];
+      final disc = (res['discount'] as num?)?.toDouble();
+      if (disc != null) _discountController.text = disc > 0 ? formatQty(disc) : '';
       final method = res['payment_method'] as String?;
       if (method != null) {
         if (method == 'credit') {
@@ -865,34 +973,109 @@ class _PosScreenState extends State<PosScreen> {
           if (posWallets.contains(method)) _wallet = method;
         }
       }
+      final options = [
+        for (final o in (res['options'] as List? ?? const [])) Map<String, dynamic>.from(o as Map)
+      ];
       setState(() {
         _voiceReply = res['reply'] as String? ?? '';
         _voiceOk = res['ok'] == true;
         _voiceBusy = false;
+        _choices = res['ok'] == true ? [] : options;
+        _choiceWord = res['unknown_word'] as String?;
+        _choiceText = text;
+        _rememberChoice = res['learn'] == true;
       });
+      _refresh();
       if (res['action'] == 'new_customer') {
         // "naya customer Tariq": the form opens filled in; the customer is saved only when Add is tapped
+        setState(() => _handsFree = false);
         _say(_voiceReply ?? '');
         final nc = res['new_customer'] is Map ? Map<String, dynamic>.from(res['new_customer'] as Map) : const {};
         await _addCustomer(name: nc['name'] as String?, phone: nc['phone'] as String?);
         _refresh();
-      } else if (res['action'] == 'checkout' && res['ok'] == true) {
-        _say(res['reply'] as String? ?? '');
-        _openCheckout();
-      } else {
-        _say(_voiceReply ?? '');
-        if (res['needs_customer'] == true) _openCheckout();
+        return;
       }
+      if ((res['action'] == 'checkout' && res['ok'] == true) || res['needs_customer'] == true) {
+        _confirmTries = 0;
+        _openCheckout(); // the whole cart, read back; "haan" saves it
+      }
+      await _say(_voiceReply ?? '');
+      _listenAgain();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _voiceBusy = false;
         _voiceOk = false;
+        _handsFree = false;
         _voiceReply = e is ApiRefused
             ? e.message
             : 'Voice needs a connection to the server. Use the + buttons meanwhile. / آواز کے لیے انٹرنیٹ چاہیے۔';
       });
+      _refresh();
     }
+  }
+
+  /// The shopkeeper picked what a spoken word meant: the same command is read again with that product, and the
+  /// word is saved as one of its names when the owner ticked "remember".
+  Future<void> _pickChoice(Map<String, dynamic> option) async {
+    if (_listening) await _stopListening(send: false);
+    final word = _choiceWord;
+    final text = _choiceText;
+    final remember = _isOwner && _rememberChoice && word != null;
+    setState(() => _choices = []);
+    if (remember) {
+      try {
+        await ApiClient().post('/products/${option['product_id']}/aliases', {'alias': word});
+        _toast('✅ "$word" = ${option['name']} (saved / یاد کر لیا)', error: false);
+        _loadData();
+      } catch (_) {
+        // not saved (no connection): the command still goes through below
+      }
+    }
+    if (text != null && word != null) {
+      await _sendCartCommand(text, prefer: {'word': word, 'product_id': option['product_id']});
+      return;
+    }
+    final p = _availableProducts.where((x) => x.id == option['product_id']).firstOrNull;
+    if (p == null) return;
+    final q = await _askQuantity(p, title: 'Add ${p.name}');
+    if (q != null && q > 0) _addToCart(p, q);
+  }
+
+  Widget _choiceButtons() {
+    if (_choices.isEmpty || _listening || _voiceBusy) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final o in _choices)
+              ActionChip(
+                key: Key('choice_${o['product_id']}'),
+                label: Text('${o['name']}'),
+                onPressed: () => _pickChoice(o),
+              ),
+          ]),
+          if (_isOwner && _choiceWord != null)
+            InkWell(
+              key: const Key('remember_choice'),
+              onTap: () => setState(() => _rememberChoice = !_rememberChoice),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Checkbox(
+                  value: _rememberChoice,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) => setState(() => _rememberChoice = v ?? false),
+                ),
+                Flexible(
+                  child: Text('Remember "$_choiceWord" for the one I pick / یاد رکھیں',
+                      style: const TextStyle(fontSize: 11, color: AppConstants.charcoal)),
+                ),
+              ]),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _voiceBar() {
@@ -917,9 +1100,13 @@ class _PosScreenState extends State<PosScreen> {
                 if (_heard.isNotEmpty)
                   Text('"$_heard"', style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13, color: AppConstants.charcoal)),
                 if (_listening && _heard.isEmpty) const Text('Listening… / بولیں…', style: TextStyle(fontSize: 13)),
+                if (_handsFree && !_listening && !_voiceBusy)
+                  const Text('Next item, or "bas" to finish / اگلی چیز بولیں یا "بس"',
+                      key: Key('hands_free_hint'), style: TextStyle(fontSize: 11, color: AppConstants.textMuted)),
                 if (_voiceBusy) const LinearProgressIndicator(minHeight: 2),
                 if (_voiceReply != null && !_listening)
                   Text(_voiceReply!, style: const TextStyle(fontSize: 12, color: AppConstants.charcoal)),
+                _choiceButtons(),
               ],
             ),
           ),
@@ -928,6 +1115,7 @@ class _PosScreenState extends State<PosScreen> {
             onPressed: () => setState(() {
               _voiceReply = null;
               _heard = '';
+              _choices = [];
             }),
           ),
         ],
@@ -1060,11 +1248,21 @@ class _PosScreenState extends State<PosScreen> {
                 key: const Key('pos_mic'),
                 tooltip: 'Say an item: "2 kilo chawal", "cheeni hata do", "bas"',
                 style: IconButton.styleFrom(
-                  backgroundColor: _listening ? AppConstants.alertRed : AppConstants.deepEmerald,
+                  backgroundColor: _listening || _handsFree ? AppConstants.alertRed : AppConstants.deepEmerald,
                   minimumSize: const Size(48, 48),
                 ),
-                onPressed: _voiceBusy ? null : () => _listening ? _stopListening() : _listen(_sendCartCommand),
-                icon: Icon(_listening ? Icons.stop : Icons.mic, color: Colors.white),
+                onPressed: _voiceBusy
+                    ? null
+                    : () {
+                        if (_listening || _handsFree) {
+                          setState(() => _handsFree = false); // stop: the mic does not open again
+                          _stopListening();
+                        } else {
+                          setState(() => _handsFree = true);
+                          _listen(_sendCartCommand);
+                        }
+                      },
+                icon: Icon(_listening || _handsFree ? Icons.stop : Icons.mic, color: Colors.white),
               ),
             ]),
           ),
@@ -1078,6 +1276,7 @@ class _PosScreenState extends State<PosScreen> {
             onCheckout: _openCheckout,
             onClear: _clearCart,
             customerLabel: _customerLabel,
+            discount: _discount.clamp(0.0, double.infinity),
             onCustomerTap: _pickCustomer,
             maxListHeight: MediaQuery.of(context).size.height * 0.22,
           ),

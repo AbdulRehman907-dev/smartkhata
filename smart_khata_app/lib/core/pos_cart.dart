@@ -6,6 +6,8 @@
 /// their name, if one is given, makes no customer record, and must be paid in full.
 library;
 
+import 'dart:math';
+
 import '../models/customer.dart';
 import '../models/product.dart';
 import 'stock_rules.dart';
@@ -132,13 +134,38 @@ String? walkInName(String? typed) {
   return t.length > 80 ? t.substring(0, 80) : t;
 }
 
-/// Why the cart cannot be checked out as it is, or null when it can.
+final Random _random = Random.secure();
+
+/// A sale's client_id: the time plus random letters, so two phones saving in the same millisecond never share one
+/// (the server keeps the first and treats the second as the same sale sent again).
+String newClientId(DateTime now) {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  final tail = List.generate(10, (_) => chars[_random.nextInt(chars.length)]).join();
+  return 'order_${now.millisecondsSinceEpoch}_$tail';
+}
+
+/// What this bill puts on the customer's khata.
+double khataAmount({required PosCart cart, required PayMode mode, double discount = 0.0, double paidNow = 0.0}) {
+  final total = (cart.subtotal - discount).clamp(0.0, double.infinity).toDouble();
+  return switch (mode) { PayMode.full => 0.0, PayMode.credit => total, PayMode.partial => total - paidNow };
+}
+
+/// The customer's khata after this bill when it goes past their credit limit, else null (no limit, or within it).
+double? overCreditLimit(Customer? customer, double onKhata) {
+  if (customer == null || customer.creditLimit <= 0 || onKhata <= 0) return null;
+  final after = customer.balanceDue + onKhata;
+  return after > customer.creditLimit + 1e-9 ? after : null;
+}
+
+/// Why the cart cannot be checked out as it is, or null when it can. Only the owner can go past a customer's credit
+/// limit ([isOwner]); the server refuses it for an employee.
 String? checkoutProblem({
   required PosCart cart,
   required PayMode mode,
   Customer? customer,
   double discount = 0.0,
   double paidNow = 0.0,
+  bool isOwner = true,
 }) {
   if (cart.isEmpty) return 'Cart is empty. Add products first.';
   if (mode != PayMode.full && customer == null) return walkInMustPayInFull;
@@ -146,6 +173,11 @@ String? checkoutProblem({
   if (discount < 0 || discount > cart.subtotal) return 'The discount must be between 0 and the subtotal.';
   if (mode == PayMode.partial && (paidNow <= 0 || paidNow > total)) {
     return 'Enter an amount paid now that is more than 0 and not more than the total.';
+  }
+  final after = overCreditLimit(customer, khataAmount(cart: cart, mode: mode, discount: discount, paidNow: paidNow));
+  if (after != null && !isOwner) {
+    return '${customer!.name}\'s credit limit is Rs. ${formatQty(customer.creditLimit)}; this bill takes the khata to '
+        'Rs. ${formatQty(after)}. Only the owner can allow that.';
   }
   for (final l in cart.lines) {
     final problem = stockShortfall(l.product, l.quantity);

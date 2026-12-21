@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Set
 from app.services import ai_service as ai
 from app.services.customer_service import get_customers
 from app.services.inventory_service import get_products
+from app.services.product_matcher import correct_text
 
 
 def _w(text: str) -> Set[str]:
@@ -49,6 +50,12 @@ _NAME_SKIP = ai._FILLER_WORDS | ai._NAME_STOP | _w("hai he ha hain is ہے ہی�
                                                     "walkin aam عام")
 _NAME_SKIP |= ai._CREDIT_WORDS | ai._KHATA_WORDS | ai._WALLET_WORDS | _DONE | ai._WRITE_WORDS
 _GIVE = ai._GIVE_WORDS | _w("dena dijiye dein den deyo dyo")
+# A discount on the whole bill: "50 rupay discount", "discount 50", "100 ki riayat", "10 percent discount".
+_DISCOUNT = _w("discount riayat riyayat rayat chhoot chhot رعایت چھوٹ ڈسکاؤنٹ")
+_NO = _w("no nahi nahin koi bina without نہیں کوئی بغیر")
+# One item instead of another: "chawal ki jagah cheeni", "sugar instead of rice".
+_INSTEAD = _w("jagah jaga bajaye bajae instead replace بجائے جگہ")
+_NOW = _w("abhi abi now ابھی")
 
 
 def _rs(x: float) -> str:
@@ -183,7 +190,8 @@ def _without_put_verb(tokens: List[str], products: List[Dict[str, Any]]) -> List
 def _result(action: str, reply: str, cart: _Cart, ok: bool = True, **extra: Any) -> Dict[str, Any]:
     out = {"action": action, "ok": ok, "reply": reply, "cart": cart.lines(), "total": cart.total(),
            "customer": None, "walk_in_name": None, "payment_method": None, "paid_now": None,
-           "needs_customer": False, "options": []}
+           "needs_customer": False, "options": [], "discount": None,
+           "unknown_word": None, "learn": False}
     out.update(extra)
     return out
 
@@ -197,13 +205,82 @@ def _stock_problem(p: Dict[str, Any], qty: float) -> Optional[str]:
     return None
 
 
+def _bill(cart: _Cart, discount: float) -> float:
+    """What the customer pays: the items less the discount (never below zero)."""
+    return round(max(0.0, cart.total() - discount), 2)
+
+
+def _paid_with_now(tokens: List[str]) -> float:
+    """'200 abhi, baqi udhaar': the money paid now, said with 'abhi' (0 when not said)."""
+    for value, _, e in ai._number_runs(tokens):
+        _, nxt, _ = ai._next_after(tokens, e)
+        if nxt in _NOW:
+            return float(value)
+    return 0.0
+
+
+def _payment(cmd: Any, tokens: List[str], total: float) -> tuple:
+    """How the bill is paid, as (method, paid now): 'cash', 'jazzcash se', 'udhaar', '200 abhi baqi khate mein',
+    '300 diye baqi udhaar'. (None, None) when no payment is said."""
+    on_khata = cmd.says(ai._CREDIT_WORDS)
+    paid, _ = ai._paid_now(tokens)
+    paid = paid or _paid_with_now(tokens)
+    left = 0.0 if paid else ai._left_on_khata(tokens)
+    if not paid and 0 < left < total:
+        paid = round(total - left, 2)
+    if on_khata or 0 < paid < total - 0.005:
+        return ("partial", paid) if 0 < paid < total - 0.005 else ("credit", None)
+    if cmd.wallet_said() or paid:
+        return cmd.wallet, None
+    return None, None
+
+
+def _limit_problem(customer: Optional[Dict[str, Any]], on_khata: float, user: Optional[Dict[str, Any]]) -> tuple:
+    """(refused?, note) when this bill would take the customer past their credit limit. Only the owner can go past it
+    (the order is refused for an employee, as POST /orders does)."""
+    if not customer or on_khata <= 0:
+        return False, ""
+    limit = float(customer.get("credit_limit") or 0)
+    if limit <= 0:
+        return False, ""
+    after = float(customer.get("balance_due") or 0) + on_khata
+    if after <= limit + 1e-9:
+        return False, ""
+    if (user or {}).get("role") == "owner":
+        return False, (f" ⚠️ {customer['name']} کی ادھار حد {_rs(limit)} سے بڑھ جائے گی ({_rs(after)})۔ "
+                       f"({customer['name']} goes past the credit limit of {_rs(limit)}: {_rs(after)}.)")
+    return True, (f"⚠️ {customer['name']} کی ادھار حد {_rs(limit)} ہے، یہ بل اس سے بڑھ جائے گا۔ صرف مالک اجازت دے سکتا ہے۔ "
+                  f"({customer['name']}'s credit limit is {_rs(limit)}; this bill goes past it. Only the owner can "
+                  f"allow that.)")
+
+
 async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], customer_id: Optional[str] = None,
                                  user: Optional[Dict[str, Any]] = None,
-                                 walk_in_name: Optional[str] = None) -> Dict[str, Any]:
+                                 walk_in_name: Optional[str] = None, discount: float = 0.0,
+                                 prefer: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Reads one command against the cart. A command that cannot be carried out leaves the cart as it was.
+    `prefer` ({word, product_id}) is the product the shopkeeper picked for a word: for this command the word names
+    that product only (the app saves it as one of the product's names when the owner agrees)."""
     products = await get_products()
     customers = await get_customers()
+    if prefer and prefer.get("word") and any(ai._pid(p) == prefer.get("product_id") for p in products):
+        word = " ".join(str(prefer["word"]).split())
+        products = [dict(p, aliases=list(p.get("aliases") or []) + [word]) if ai._pid(p) == prefer["product_id"]
+                    else p for p in products]
+    result = _interpret(text, cart_lines, products, customers, customer_id, user, walk_in_name, max(0.0, discount))
+    if not result["ok"]:
+        before = _Cart(cart_lines, products)
+        result["cart"], result["total"] = before.lines(), before.total()
+    return result
+
+
+def _interpret(text: str, cart_lines: List[Dict[str, Any]], products: List[Dict[str, Any]],
+               customers: List[Dict[str, Any]], customer_id: Optional[str], user: Optional[Dict[str, Any]],
+               walk_in_name: Optional[str], discount: float) -> Dict[str, Any]:
     cart = _Cart(cart_lines, products)
-    cmd = ai._Cmd(ai._clean_text(text), user, False, None, None)
+    people = [w for c in customers for w in ai._name_tokens(c.get("name") or "")]
+    text, fixes, guesses = correct_text(ai._clean_text(text), products, people)
+    cmd = ai._Cmd(text, user, False, None, None)
     cmd.products = products
     cmd.customers = customers
     cmd.name_words = ai._people_words(cmd.tokens, products)
@@ -227,8 +304,63 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
     li = ai._line_items(_without_put_verb(toks, products), products)
     if li.ambiguous:
         names = " / ".join(p.get("name", "") for p in li.ambiguous[0][:6])
+        ids = {ai._pid(p) for p in li.ambiguous[0]}
+        said = [raw for t, raw in zip(toks, cmd.raw_tokens)
+                if t.isalpha() and {ai._pid(p) for p in ai._match_products([t], products)} & ids]
         return _result("none", f"❓ کون سا؟ {names} (Which one: {names}?)", cart, ok=False,
-                       options=[{"product_id": ai._pid(p), "name": p.get("name")} for p in li.ambiguous[0][:6]])
+                       options=[{"product_id": ai._pid(p), "name": p.get("name")} for p in li.ambiguous[0][:6]],
+                       unknown_word=" ".join(said[:2]) or None)
+
+    # A word that is not a product here but sounds like one: "did you mean ...?" (the pick can be remembered)
+    if not li.lines and guesses:
+        said, pids = guesses[0]
+        by_id = {ai._pid(p): p for p in products}
+        opts = [by_id[i] for i in pids if i in by_id]
+        names = " / ".join(p.get("name", "") for p in opts)
+        return _result("none", f"❓ '{said}' سے مراد {names}؟ (Did you mean {names}?)", cart, ok=False,
+                       options=[{"product_id": ai._pid(p), "name": p.get("name")} for p in opts], unknown_word=said,
+                       learn=True)
+    # A discount on the whole bill: "50 rupay discount", "discount 50", "10 percent discount", "discount hata do".
+    if not li.lines and words & _DISCOUNT:
+        new = ai._discount_from(toks, cart.total())
+        if not new:
+            runs = ai._number_runs(toks)
+            new = float(runs[0][0]) if runs else 0.0
+        if not new and not (removing or words & _NO):
+            return _result("none", "❓ کتنی رعایت؟ جیسے '50 rupay discount'۔ (How much discount? Say '50 rupay discount'.)",
+                           cart, ok=False)
+        new = round(new, 2)
+        if new > cart.total() + 1e-9:
+            return _result("discount", f"⚠️ رعایت ({_rs(new)}) بل ({_rs(cart.total())}) سے زیادہ نہیں ہو سکتی۔ "
+                                       f"(The discount cannot be more than the bill, {_rs(cart.total())}.)", cart, ok=False)
+        if not new:
+            return _result("discount", f"رعایت ختم۔ کل {_rs(cart.total())}۔ (No discount. Total {_rs(cart.total())}.)",
+                           cart, discount=0.0)
+        return _result("discount", f"🏷️ {_rs(new)} رعایت۔ کل {_rs(cart.total() - new)}۔ "
+                                   f"(Discount {_rs(new)}. Total {_rs(cart.total() - new)}.)", cart, discount=new)
+
+    # One item instead of another: "chawal ki jagah cheeni", "2 kilo cheeni instead of rice". The item in the cart
+    # comes off and the other goes in (with the quantity said, or the same quantity as the one it replaces).
+    if li.lines and words & _INSTEAD and len(li.lines) == 2:
+        old = [line for line in li.lines if cart.has(ai._pid(line[0]))]
+        new_lines = [line for line in li.lines if not cart.has(ai._pid(line[0]))]
+        if len(old) != 1 or len(new_lines) != 1:
+            return _result("set", "❓ دو قدم میں بولیں: پہلے 'chawal hata do'، پھر '2 kilo cheeni'۔ "
+                                  "(Say it in two steps: 'remove the rice', then '2 kilo sugar'.)", cart, ok=False)
+        old_p, new_p = old[0][0], new_lines[0][0]
+        # The one quantity said is the new item's ("chawal ki jagah 3 kilo daal" may pair the 3 kilo with chawal);
+        # with none said the new item takes the old one's quantity.
+        said = li.spoken()
+        q = said[0][1] if said else cart.qty[ai._pid(old_p)]
+        problem = _stock_problem(new_p, q)
+        if problem:
+            return _result("set", problem, cart, ok=False)
+        del cart.qty[ai._pid(old_p)]
+        cart.qty[ai._pid(new_p)] = round(q, 3)
+        return _result("set", f"🔁 {old_p['name']} کی جگہ {_qty(q)} {new_p.get('unit', '')} {new_p['name']}۔ "
+                              f"کل {_rs(_bill(cart, discount))}۔ (Replaced {old_p['name']} with {_qty(q)} "
+                              f"{new_p.get('unit', '')} {new_p['name']}. Total {_rs(_bill(cart, discount))}.)", cart)
+
     done = _says_done(toks, words)
     vocab = _REMOVE | _CHANGE | _DO_VERB | _ADD | _REDUCE | _ALL | _EMPTY | _DONE | _HOW_MUCH | _WALK_IN | _NAME
     stranger = None if cmd.customer or cmd.customer_options else _unknown_name(cmd, vocab)
@@ -256,8 +388,8 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
             return _result("remove", f"⚠️ {', '.join(missing)} کارٹ میں نہیں ہے۔ ({', '.join(missing)} is not in the cart.)",
                            cart, ok=False)
         note = f" ({', '.join(missing)} کارٹ میں نہیں تھا۔ / was not in the cart.)" if missing else ""
-        return _result("remove", f"➖ {', '.join(gone)} ہٹا دیا۔ کل {_rs(cart.total())}۔ "
-                                 f"(Removed {', '.join(gone)}. Total {_rs(cart.total())}.){note}", cart)
+        return _result("remove", f"➖ {', '.join(gone)} ہٹا دیا۔ کل {_rs(_bill(cart, discount))}۔ "
+                                 f"(Removed {', '.join(gone)}. Total {_rs(_bill(cart, discount))}.){note}", cart)
 
     if li.problems:
         return _result("none", li.problems[0], cart, ok=False)
@@ -277,7 +409,7 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
             else:
                 cart.qty[pid] = left
                 changed.append(f"{p['name']} {_qty(left)} {p.get('unit', '')}")
-        return _result("set", f"✏️ {', '.join(changed)}۔ کل {_rs(cart.total())}۔ (Total {_rs(cart.total())}.)", cart)
+        return _result("set", f"✏️ {', '.join(changed)}۔ کل {_rs(_bill(cart, discount))}۔ (Total {_rs(_bill(cart, discount))}.)", cart)
 
     if li.lines and changing:
         changed = []
@@ -291,7 +423,7 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
             was = cart.qty.get(pid)
             cart.qty[pid] = q
             changed.append(f"{p['name']}: {_qty(was) + ' → ' if was else ''}{_qty(q)} {p.get('unit', '')}")
-        return _result("set", f"✏️ {', '.join(changed)}۔ کل {_rs(cart.total())}۔ (Total {_rs(cart.total())}.)", cart)
+        return _result("set", f"✏️ {', '.join(changed)}۔ کل {_rs(_bill(cart, discount))}۔ (Total {_rs(_bill(cart, discount))}.)", cart)
 
     added: List[str] = []
     if li.lines:
@@ -310,10 +442,15 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
             # "ek litre tel" for "Cooking Oil (1 Litre)": the size in the name is not a missing quantity
             guessed = " (مقدار نہیں بولی گئی / quantity not said)" if pid in li.guessed and not ai._number_runs(toks) else ""
             added.append(f"{_qty(q)} {p.get('unit', '')} {p['name']}{guessed}")
+        # "100 rupay ki cheeni": 0.67 kg costs Rs. 100.50; the few paisa over come off the bill so it is Rs. 100
+        new_discount = round(discount + li.rounding, 2) if li.worth_used and li.rounding > 0 else None
+        if new_discount is not None:
+            discount = new_discount
         if not done:
-            return _result("add", f"➕ {', '.join(added)} کارٹ میں ڈال دیا۔ کل {_rs(cart.total())}۔ "
-                                  f"(Added {', '.join(added)}. Total {_rs(cart.total())}.){not_listed}", cart,
-                           customer=_who(cmd.customer), walk_in_name=buyer, walk_in=bool(buyer))
+            return _result("add", f"➕ {', '.join(added)} کارٹ میں ڈال دیا۔ کل {_rs(_bill(cart, discount))}۔ "
+                                  f"(Added {', '.join(added)}. Total {_rs(_bill(cart, discount))}.){not_listed}", cart,
+                           customer=_who(cmd.customer), walk_in_name=buyer, walk_in=bool(buyer),
+                           discount=new_discount)
 
     # A new customer to add to the list: "naya customer Tariq", "Tariq ko customer bana do". The app opens its
     # Add Customer form filled in; the customer is saved only when that form is saved.
@@ -346,12 +483,10 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         if not cart.qty:
             return _result("checkout", "⚠️ کارٹ خالی ہے، پہلے چیزیں بتائیں۔ (The cart is empty: say the items first.)",
                            cart, ok=False)
-        on_khata = cmd.says(ai._CREDIT_WORDS)
-        paid, _ = ai._paid_now(toks)
-        total = cart.total()
-        method = cmd.wallet
-        if on_khata:
-            method = "partial" if 0 < paid < total else "credit"
+        total = _bill(cart, discount)
+        method, paid = _payment(cmd, toks, total)
+        method = method or "cash"
+        paid = paid or 0.0
         extra = {"customer": _who(customer), "walk_in_name": name, "payment_method": method,
                  "paid_now": paid if method == "partial" else None}
         if method in ("credit", "partial") and not customer:
@@ -361,12 +496,39 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
                                        f"کسٹمر لسٹ میں شامل کریں۔ ({who_en}A walk-in customer pays the whole bill now. To put "
                                        f"it on a khata, add them as a customer first.)", cart, ok=False, needs_customer=True,
                            **{k: v for k, v in extra.items() if k != "payment_method"})
+        refused, limit_note = _limit_problem(customer, total - paid if method in ("credit", "partial") else 0.0, user)
+        if refused:
+            return _result("checkout", limit_note, cart, ok=False, **extra)
         who = customer["name"] if customer else (f"{name} (walk-in)" if name else "Walk-in")
         how = {"credit": "کھاتے میں ادھار (on khata)",
                "partial": f"{_rs(paid)} ابھی، {_rs(total - paid)} کھاتے میں (now / on khata)"}.get(method, method.upper())
         first = f"➕ {', '.join(added)}۔ " if added else ""
-        return _result("checkout", f"{first}🧾 {who}: {cart.summary()} — کل {_rs(total)}، {how}۔ درج کریں؟ "
-                                   f"(Total {_rs(total)}. Confirm?)", cart, **extra)
+        disc = f"، رعایت {_rs(discount)} (discount {_rs(discount)})" if discount else ""
+        return _result("checkout", f"{first}🧾 {who}: {cart.summary()}{disc} — کل {_rs(total)}، {how}۔ درج کریں؟ "
+                                   f"(Total {_rs(total)}. Confirm?){limit_note}", cart, **extra)
+
+    method, paid = _payment(cmd, toks, _bill(cart, discount)) if not li.lines else (None, None)
+    pay_extra = {"payment_method": method, "paid_now": paid if method == "partial" else None}
+    if method in ("credit", "partial") and (walk_in or name or not customer):
+        who_ur = f"'{name}' کسٹمر لسٹ میں نہیں۔ " if name else ""
+        who_en = f"'{name}' is not in your customer list. " if name else ""
+        return _result("payment", f"⚠️ {who_ur}واک اِن (ایک دفعہ کا) کسٹمر پورا بل ابھی ادا کرتا ہے۔ ادھار کے لیے پہلے کسٹمر "
+                                  f"لسٹ میں شامل کریں، جیسے 'naya customer {name or 'Ali'}'۔ ({who_en}A walk-in customer "
+                                  f"pays the whole bill now. To put it on a khata, add them as a customer first.)", cart,
+                       ok=False, needs_customer=True, walk_in_name=name)
+    if method:
+        total = _bill(cart, discount)
+        refused, limit_note = _limit_problem(customer, total - (paid or 0.0) if method in ("credit", "partial") else 0.0,
+                                             user)
+        if refused:
+            return _result("payment", limit_note, cart, ok=False, customer=_who(customer))
+        how = {"credit": f"پورا بل {customer['name']} کے کھاتے میں (all on {customer['name']}'s khata)" if customer else "",
+               "partial": f"{_rs(paid or 0)} ابھی، {_rs(total - (paid or 0))} کھاتے میں ({_rs(paid or 0)} now, "
+                          f"{_rs(total - (paid or 0))} on khata)"}.get(method, f"{method.upper()} سے ادائیگی (paid by "
+                                                                            f"{method.upper()})")
+        return _result("payment", f"💳 {how}۔ کل {_rs(total)}۔ 'bas' بولیں۔ (Total {_rs(total)}. Say 'bas' to finish.)"
+                                  f"{limit_note}", cart, customer=_who(customer),
+                       walk_in_name=name if not customer else None, walk_in=not customer, **pay_extra)
 
     if cmd.customer or walk_in or name:  # a name said here is a walk-in's (a known one was matched above)
         if cmd.customer:
@@ -381,15 +543,16 @@ async def interpret_cart_command(text: str, cart_lines: List[Dict[str, Any]], cu
         return _result("customer", reply, cart, customer=_who(cmd.customer), walk_in_name=name, walk_in=not cmd.customer)
 
     if words & _HOW_MUCH or words & {"total", "ٹوٹل"}:
-        return _result("none", f"🧮 {cart.summary() or 'کارٹ خالی ہے (empty)'} — کل {_rs(cart.total())}۔ "
-                               f"(Total {_rs(cart.total())}.)", cart)
+        return _result("none", f"🧮 {cart.summary() or 'کارٹ خالی ہے (empty)'} — کل {_rs(_bill(cart, discount))}۔ "
+                               f"(Total {_rs(_bill(cart, discount))}.)", cart)
 
     if removing:
         return _result("remove", "❓ کون سی چیز ہٹانی ہے؟ (Which item should come off?)", cart, ok=False)
     unknown = cmd.unknown_name()
     missing = f"'{unknown}' نہیں ملا۔ " if unknown else ""
     return _result("none", f"❓ {missing}چیز اور مقدار بولیں، جیسے '2 kilo chawal'، یا 'cheeni hata do'، یا 'bas'۔ "
-                           f"(Say an item and quantity, 'remove …', or 'bas' to finish.)", cart, ok=False)
+                           f"(Say an item and quantity, 'remove …', or 'bas' to finish.)", cart, ok=False,
+                   unknown_word=unknown)
 
 
 def _who(c: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
