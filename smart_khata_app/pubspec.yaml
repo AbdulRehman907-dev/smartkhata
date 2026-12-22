@@ -23,6 +23,8 @@ dependencies:
   share_plus: ^7.2.2
   path_provider: ^2.1.2
   crypto: ^3.0.6
+  whisper_ggml: ^2.14.1
+  record: ^6.2.1
 
 
 
@@ -33,3 +35,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+# whisper_ggml's FFmpeg is only for converting audio files; the app streams the microphone to Whisper directly, so a
+# stand-in keeps the real FFmpeg out of the APK (packages/ffmpeg_kit_stub).
+dependency_overrides:
+  ffmpeg_kit_flutter_new_min:
+    path: packages/ffmpeg_kit_stub

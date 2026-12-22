@@ -3,13 +3,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/pos_cart.dart';
+import '../core/speech_engine.dart';
 import '../core/voice_reply.dart';
 import '../models/product.dart';
 import '../models/customer.dart';
@@ -43,9 +42,10 @@ class _PosScreenState extends State<PosScreen> {
   bool _isSubmitting = false;
 
   // Voice
-  final stt.SpeechToText _speech = stt.SpeechToText();
+  SpeechEngine? _speech; // Whisper on the phone, or the phone's recogniser (chosen on the voice screen)
   final FlutterTts _tts = FlutterTts();
   bool _speechReady = false;
+  bool _speechStarting = false;
   bool _listening = false;
   bool _voiceBusy = false;
   bool _english = false;
@@ -79,7 +79,7 @@ class _PosScreenState extends State<PosScreen> {
   @override
   void dispose() {
     _silenceTimer?.cancel();
-    _speech.stop();
+    _speech?.dispose();
     _tts.stop();
     _searchController.dispose();
     _walkInController.dispose();
@@ -856,25 +856,41 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _listen(void Function(String) onHeard) async {
     if (_listening) return;
     if (!_speechReady) {
+      if (_speechStarting) return; // the speech model is still downloading
+      _speechStarting = true;
+      String? status;
       try {
-        _speechReady = await _speech.initialize(
-          onStatus: (s) {
-            if ((s == 'done' || s == 'notListening') && _listening) _stopListening();
+        _speech ??= await createSpeechEngine(vocabulary: [
+          for (final p in _availableProducts) ...[p.urduName ?? "", p.name, ...p.aliases]
+        ]);
+        _speechReady = await _speech!.initialize(
+          onStatus: (m) {
+            status = m;
+            if (mounted) setState(() => _voiceReply = m);
           },
-          onError: (_) {
+          onDone: () {
+            if (_listening) _stopListening();
+          },
+          onError: () {
             if (mounted) setState(() => _listening = false);
             _sheetSetState?.call(() {});
           },
         );
       } catch (_) {
         _speechReady = false;
+      } finally {
+        _speechStarting = false;
       }
+      if (!mounted) return;
       if (!_speechReady) {
-        _handsFree = false;
-        _toast('Microphone permission not granted or unavailable.');
+        setState(() => _handsFree = false);
+        // A failed model download has said so itself: do not blame the microphone
+        _toast(status ?? 'Microphone permission not granted or unavailable.');
         return;
       }
+      if (status != null) setState(() => _voiceReply = null);
     }
+    final engine = _speech!;
     await _tts.stop();
     _onHeard = onHeard;
     setState(() {
@@ -883,24 +899,25 @@ class _PosScreenState extends State<PosScreen> {
     });
     _sheetSetState?.call(() {});
     _silenceTimer?.cancel();
-    _silenceTimer = Timer(const Duration(seconds: 6), () {
-      if (_listening && _heard.trim().isEmpty) _stopListening();
-    });
+    // Whisper decides itself when the speaker has finished; the phone's recogniser needs these timers
+    if (!engine.detectsEndOfSpeech) {
+      _silenceTimer = Timer(const Duration(seconds: 6), () {
+        if (_listening && _heard.trim().isEmpty) _stopListening();
+      });
+    }
     try {
-      await _speech.listen(
-        listenOptions: stt.SpeechListenOptions(
-          localeId: _english ? 'en_US' : 'ur_PK',
-          listenFor: const Duration(seconds: 20),
-          pauseFor: const Duration(seconds: 2),
-          cancelOnError: true,
-          partialResults: true,
-        ),
-        onResult: (SpeechRecognitionResult r) {
-          if (r.recognizedWords.isNotEmpty) setState(() => _heard = r.recognizedWords);
-          if (r.finalResult) {
+      await engine.listen(
+        lang: _english ? 'en' : 'ur',
+        pauseFor: const Duration(milliseconds: 1600),
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          if (words.isNotEmpty) setState(() => _heard = words);
+          _sheetSetState?.call(() {});
+          if (isFinal) {
             _stopListening();
             return;
           }
+          if (engine.detectsEndOfSpeech) return;
           _silenceTimer?.cancel();
           _silenceTimer = Timer(const Duration(milliseconds: 1800), () {
             if (_listening) _stopListening();
@@ -917,7 +934,8 @@ class _PosScreenState extends State<PosScreen> {
     if (!_listening) return;
     _listening = false;
     try {
-      await _speech.stop();
+      final last = await _speech?.stop();
+      if (last != null && last.trim().isNotEmpty) _heard = last;
     } catch (_) {}
     if (mounted) setState(() {});
     _sheetSetState?.call(() {});

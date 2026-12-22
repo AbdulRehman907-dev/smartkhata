@@ -10,6 +10,24 @@ from app.config import settings
 
 router = APIRouter(tags=["OTA App Updates"])
 
+# Since 22 Dec 2026 the app ships as one APK per phone type (flutter build apk --split-per-abi): Whisper's native code
+# is large, and a phone needs only its own. The 64-bit ARM APK (almost every phone sold since 2017) is the default;
+# the app says which type it is with ?abi=.
+ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+DEFAULT_ABI = "arm64-v8a"
+_BUILD = Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk"
+_STATIC = Path(__file__).resolve().parent.parent / "static"
+
+
+def apk_paths(abi: Optional[str] = None):
+    """Where the APK for a phone type can be: the latest local build first, then the copy committed for the cloud
+    server (static/smart_khata.apk is the arm64-v8a one; the others are static/smart_khata-<abi>.apk)."""
+    abi = abi if abi in ABIS else DEFAULT_ABI
+    paths = [_BUILD / f"app-{abi}-release.apk"]
+    paths.append(_STATIC / ("smart_khata.apk" if abi == DEFAULT_ABI else f"smart_khata-{abi}.apk"))
+    return paths
+
+
 # Candidate APK locations (searched in priority order — first match wins)
 POSSIBLE_APK_PATHS = [
     # 1. Latest Flutter release build (produced by: flutter build apk --release)
@@ -47,17 +65,20 @@ def apk_sha256(path: Path) -> str:
     return _sha_cache[key]
 
 
-def get_apk_file_and_size():
-    for p in POSSIBLE_APK_PATHS:
+def get_apk_file_and_size(abi: Optional[str] = None):
+    # A phone of another type never gets the arm64 file (Android would refuse it): without its own APK it is
+    # offered no update. A universal local build (app-release.apk) fits every phone.
+    rest = POSSIBLE_APK_PATHS if abi in (None, DEFAULT_ABI) or abi not in ABIS else POSSIBLE_APK_PATHS[:1]
+    for p in apk_paths(abi) + rest:
         if p.exists():
             size_mb = round(p.stat().st_size / (1024 * 1024), 1)
             return p, size_mb
     return None, 50.4
 
 @router.get("/api/app/version", response_model=AppVersionResponse)
-async def get_app_version():
-    """Returns the latest available mobile app version metadata for OTA checks."""
-    apk_path, size_mb = get_apk_file_and_size()
+async def get_app_version(abi: Optional[str] = None):
+    """Returns the latest available mobile app version metadata for OTA checks (for the phone type `abi`)."""
+    apk_path, size_mb = get_apk_file_and_size(abi) if abi else get_apk_file_and_size()
     has_apk = bool(apk_path and apk_path.exists())
     # Announce a version only when its APK can be downloaded; otherwise every phone
     # is offered an update that ends in "Download failed (HTTP 404)". Set
@@ -66,7 +87,7 @@ async def get_app_version():
         sha256=apk_sha256(apk_path) if has_apk else None,
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
-        download_url="/api/app/download",
+        download_url=f"/api/app/download?abi={abi}" if abi in ABIS else "/api/app/download",
         release_notes_ur="نئی فروخت میں اب ایک ہی بل میں کئی چیزیں ڈالیں، مقدار بدلیں یا ہٹائیں، ہاتھ سے یا آواز سے ('2 kilo chawal'، 'cheeni hata do'، 'bas')۔ جو گاہک لسٹ میں نہیں وہ واک اِن کسٹمر ہے اور پورا بل ابھی ادا کرتا ہے۔",
         release_notes_en="New Sale now keeps one bill open: add items one by one, change or remove them, by touch or by voice ('2 kilo chawal', 'cheeni hata do', 'bas'). A customer who is not in the list is a walk-in and pays the whole bill now.",
         file_size_mb=size_mb,
@@ -75,9 +96,9 @@ async def get_app_version():
 
 @router.get("/api/app/download")
 @router.head("/api/app/download")
-async def download_latest_apk():
-    """Directly streams the latest compiled APK over Wi-Fi / Cellular data."""
-    apk_path, _ = get_apk_file_and_size()
+async def download_latest_apk(abi: Optional[str] = None):
+    """Directly streams the latest compiled APK (for the phone type `abi`) over Wi-Fi / Cellular data."""
+    apk_path, _ = get_apk_file_and_size(abi) if abi else get_apk_file_and_size()
     if apk_path and apk_path.exists():
         return FileResponse(
             path=str(apk_path),

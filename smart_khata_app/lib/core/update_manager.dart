@@ -1,3 +1,4 @@
+import 'phone_abi_stub.dart' if (dart.library.ffi) 'phone_abi_io.dart';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -23,7 +24,9 @@ class AppUpdateManager {
     }
     try {
       final client = ApiClient();
-      final data = await client.get('/app/version');
+      // One APK per phone type since build 14: the server sends the one this phone can install
+      final abi = phoneAbi();
+      final data = await client.get(abi == null ? '/app/version' : '/app/version?abi=$abi');
       if (data is! Map) return;
 
       final serverVersionCode = data['version_code'] as int? ?? 1;

@@ -302,6 +302,33 @@ Product-name test set (`ml/intent_dataset/product_match_eval.py`, 17-product sho
 Whole voice system unchanged: final_eval 95.4%, fresh_eval 96.7%.
 Tests: `tests/test_product_names.py` (44), `test/pos_cart_test.dart` (other names).
 
+### 25. Speech recognition on the phone, and smaller APKs (22 Dec 2026)
+
+The app can recognise speech itself: OpenAI's open Whisper model runs on the phone through whisper.cpp
+(`whisper_ggml`), so no audio leaves the phone. The model (base, 148 MB) downloads once, with its progress shown.
+A button on the voice screen switches between Whisper base, Whisper tiny and the phone's own recogniser; the web
+build uses the browser's.
+
+Word errors on 100 recordings of read Urdu (Google FLEURS test set, `ml/speech/whisper_compare.py`, faster-whisper
+int8 on a PC):
+
+| Whisper size | Word error rate | Character error rate |
+|---|---|---|
+| tiny | 66.2% | 32.0% |
+| base (default) | 51.2% | 21.9% |
+| small | 35.7% | 14.3% |
+
+These are long news-style sentences, not shop commands. **Accuracy on spoken shop commands is not measured yet**: it
+needs the 30 recordings listed in `ml/speech/commands_labels_template.jsonl`.
+
+One APK per phone type (`flutter build apk --split-per-abi`), without FFmpeg: 24.1 MB for 64-bit phones and 21.4 MB for
+32-bit ones (build 13 was 60.6 MB). `/api/app/version` and `/api/app/download` take `?abi=`; a phone whose APK is not on
+the server is offered no update.
+
+Checked on an Android 16 emulator: sign-in, microphone permission, the update check with the phone type, and the message
+and retry when the model cannot be downloaded. Not checked there yet: the finished download and real speech.
+Tests: `test/speech_engine_test.dart` (9), `tests/test_employees_and_update.py` (one APK per phone type).
+
 ## Not covered
 
 - TC-23: usability with 5 real shopkeepers.

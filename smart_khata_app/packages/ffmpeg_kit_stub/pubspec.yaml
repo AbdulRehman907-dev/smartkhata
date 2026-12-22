@@ -1,0 +1,9 @@
+name: ffmpeg_kit_flutter_new_min
+description: >-
+  Stand-in for ffmpeg_kit_flutter_new_min (22 Dec 2026). whisper_ggml needs FFmpeg only to convert audio files that are
+  not already 16 kHz mono WAV; Smart Khata streams the microphone to Whisper in that format, so the real FFmpeg (many MB
+  per phone type) is left out of the app. A conversion asked of this stand-in reports failure.
+version: 3.6.8
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'

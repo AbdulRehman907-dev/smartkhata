@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/api_client.dart';
 import '../core/receipt_helper.dart';
 import '../core/statement_helper.dart';
 import '../core/constants.dart';
+import '../core/database_helper.dart';
+import '../core/speech_engine.dart';
 import '../core/voice_reply.dart';
 
 // ---------------------------------------------------------------------------
@@ -45,7 +45,9 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     with TickerProviderStateMixin {
   // ── Controllers ─────────────────────────────────────────────────────────
   final _promptController = TextEditingController();
-  late stt.SpeechToText _speech;
+  SpeechEngine? _speech; // Whisper on the phone, or the phone's recogniser
+  String _engineLabel = '';
+  String? _speechStatus; // "Downloading the speech model once ..." 
   late FlutterTts _flutterTts;
 
   // ── Animation ────────────────────────────────────────────────────────────
@@ -85,7 +87,6 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
   @override
   void initState() {
     super.initState();
-    _speech = stt.SpeechToText();
     _flutterTts = FlutterTts();
     _initAnimations();
     _initTts();
@@ -100,7 +101,7 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     _ripple1Ctrl.dispose();
     _ripple2Ctrl.dispose();
     _promptController.dispose();
-    _speech.stop();
+    _speech?.dispose();
     _flutterTts.stop();
     super.dispose();
   }
@@ -182,25 +183,104 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
   }
 
   // ── STT Init ─────────────────────────────────────────────────────────────
-  Future<void> _initSpeech() async {
+  Future<void>? _starting;
+
+  /// Prepares the engine. While the speech model downloads, another tap waits for the same download; [restart]
+  /// starts afresh (another engine was chosen).
+  Future<void> _initSpeech({bool restart = false}) {
+    final running = _starting;
+    if (running != null && !restart) return running;
+    late final Future<void> mine;
+    mine = _startSpeech().whenComplete(() {
+      if (identical(_starting, mine)) _starting = null;
+    });
+    return _starting = mine;
+  }
+
+  Future<void> _startSpeech() async {
     try {
-      final available = await _speech.initialize(
-        onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') && _isListening) {
-            _stopListeningAndSubmit();
-          }
+      final old = _speech;
+      _speech = null;
+      await old?.dispose();
+      List<String> words = const [];
+      try {
+        final products = await DatabaseHelper.instance.getCachedProducts();
+        words = [for (final p in products) ...[p.urduName ?? "", p.name, ...p.aliases]];
+      } catch (_) {}
+      final engine = await createSpeechEngine(vocabulary: words);
+      _speech = engine;
+      if (mounted) {
+        setState(() {
+          _engineLabel = engine.label;
+          _speechStatus = null;
+        });
+      }
+      final available = await engine.initialize(
+        onStatus: (m) {
+          if (mounted && identical(_speech, engine)) setState(() => _speechStatus = m);
         },
-        onError: (_) {
+        onDone: () {
+          if (_isListening) _stopListeningAndSubmit();
+        },
+        onError: () {
           _silenceTimer?.cancel();
           _maxListenTimer?.cancel();
           _stopListeningAnimations();
           if (mounted) setState(() => _isListening = false);
         },
       );
-      setState(() => _speechAvailable = available);
+      if (mounted && identical(_speech, engine)) {
+        setState(() {
+          _speechAvailable = available;
+          if (available) _speechStatus = null;
+        });
+      }
     } catch (_) {
-      setState(() => _speechAvailable = false);
+      if (mounted) setState(() => _speechAvailable = false);
     }
+  }
+
+  /// Speech engine and Whisper size, kept on the phone.
+  Future<void> _chooseEngine() async {
+    final engine = await SpeechSettings.engine();
+    final model = await SpeechSettings.model();
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('Speech recognition / آواز پہچاننا')),
+          if (SpeechSettings.whisperAvailable) ...[
+            ListTile(
+              key: const Key('engine_whisper_tiny'),
+              leading: Icon('$engine:$model' == 'whisper:tiny' ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('Smart Khata, on this phone (Whisper tiny, 75 MB)'),
+              subtitle: const Text('Fastest, but makes more mistakes in Urdu.'),
+              onTap: () => Navigator.pop(ctx, 'whisper:tiny'),
+            ),
+            ListTile(
+              key: const Key('engine_whisper_base'),
+              leading: Icon('$engine:$model' == 'whisper:base' ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: const Text('Smart Khata, on this phone (Whisper base, 142 MB)'),
+              subtitle: const Text('Recommended. Works offline once downloaded.'),
+              onTap: () => Navigator.pop(ctx, 'whisper:base'),
+            ),
+          ],
+          ListTile(
+            key: const Key('engine_phone'),
+            leading: Icon(engine == 'phone' ? Icons.radio_button_checked : Icons.radio_button_off),
+            title: const Text("Phone's own recogniser"),
+            subtitle: const Text('Google on most phones; usually needs internet.'),
+            onTap: () => Navigator.pop(ctx, 'phone:$model'),
+          ),
+        ]),
+      ),
+    );
+    if (picked == null) return;
+    final parts = picked.split(':');
+    await SpeechSettings.save(engine: parts[0], model: parts[1]);
+    if (_isListening) await _stopListeningAndSubmit();
+    await _initSpeech(restart: true);
   }
 
   // ── Stop Listening & Process ──────────────────────────────────────────────
@@ -210,7 +290,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
     if (!_isListening) return;
 
     try {
-      await _speech.stop();
+      final last = await _speech?.stop();
+      if (last != null && last.trim().isNotEmpty) _promptController.text = last;
     } catch (_) {}
 
     _stopListeningAnimations();
@@ -231,13 +312,15 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       return;
     }
 
-    if (!_speechAvailable) {
-      final reinit = await _speech.initialize();
+    if (!_speechAvailable || _speech == null) {
+      await _initSpeech();
+      final reinit = _speechAvailable && _speech != null;
       if (!reinit) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Microphone permission not granted or unavailable.'),
+          SnackBar(
+            // A failed model download has said so itself: do not blame the microphone
+            content: Text(_speechStatus ?? 'Microphone permission not granted or unavailable.'),
             backgroundColor: AppConstants.alertRed,
           ),
         );
@@ -246,7 +329,8 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
       setState(() => _speechAvailable = true);
     }
 
-    final locale = _selectedLanguage == 'English' ? 'en_US' : 'ur_PK';
+    final engine = _speech!;
+    final lang = _selectedLanguage == 'English' ? 'en' : 'ur';
     setState(() {
       _isListening = true;
       _promptController.text = '';
@@ -264,25 +348,23 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
 
     // 2. Initial Inactivity Timeout: if user turns on mic but says nothing for 4 seconds, turn off
     _silenceTimer?.cancel();
-    _silenceTimer = Timer(const Duration(seconds: 4), () {
-      if (_isListening && _promptController.text.trim().isEmpty) {
-        _stopListeningAndSubmit();
-      }
-    });
+    if (!engine.detectsEndOfSpeech) {
+      _silenceTimer = Timer(const Duration(seconds: 4), () {
+        if (_isListening && _promptController.text.trim().isEmpty) {
+          _stopListeningAndSubmit();
+        }
+      });
+    }
 
     // A phone number or an address is said with pauses: wait longer before sending it
     final pause = pauseBeforeSending(_followUpKind);
     try {
-      _speech.listen(
-        listenOptions: stt.SpeechListenOptions(
-          localeId: locale,
-          listenFor: const Duration(seconds: 20),
-          pauseFor: pause > const Duration(seconds: 2) ? pause : const Duration(seconds: 2),
-          cancelOnError: true,
-          partialResults: true,
-        ),
-        onResult: (SpeechRecognitionResult result) {
-          final words = result.recognizedWords;
+      engine.listen(
+        lang: lang,
+        listenFor: const Duration(seconds: 20),
+        pauseFor: pause,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
           if (words.isNotEmpty) {
             setState(() {
               _promptController.text = words;
@@ -290,10 +372,11 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
           }
 
           // If speech engine signaled final result, auto-stop and submit right away!
-          if (result.finalResult) {
+          if (isFinal) {
             _stopListeningAndSubmit();
             return;
           }
+          if (engine.detectsEndOfSpeech) return; // Whisper ends the command itself after a pause
 
           // 3. Silence Detection Debounce:
           // Once user begins speaking, a pause (1.6 s; longer for a number or an address) turns off the mic and submits
@@ -543,13 +626,15 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
           ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Icon(
-              _speechAvailable ? Icons.wifi : Icons.wifi_off,
+          IconButton(
+            key: const Key('speech_engine'),
+            tooltip: _engineLabel.isEmpty ? 'Speech recognition' : 'Speech: $_engineLabel',
+            icon: Icon(
+              _speechAvailable ? Icons.record_voice_over : Icons.voice_over_off,
               color: _speechAvailable ? AppConstants.deepEmerald : AppConstants.textMuted,
-              size: 18,
+              size: 20,
             ),
+            onPressed: _chooseEngine,
           ),
         ],
       ),
@@ -565,6 +650,14 @@ class _VoiceCommandScreenState extends State<VoiceCommandScreen>
             _buildMicButton(),
             const SizedBox(height: 12),
             _buildListeningStatusText(),
+            if (_speechStatus != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(_speechStatus!, key: const Key('speech_status'), textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, color: AppConstants.textMuted)),
+              ),
+            if (_engineLabel.isNotEmpty)
+              Text('Speech: $_engineLabel', style: const TextStyle(fontSize: 11, color: AppConstants.textMuted)),
             const SizedBox(height: 24),
 
             // 3. Quick sample commands
