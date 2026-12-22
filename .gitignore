@@ -95,6 +95,7 @@ release/
 *.apk
 # The APK the cloud server hands out for in-app updates
 !smart_khata_backend/app/static/smart_khata.apk
+!smart_khata_backend/app/static/smart_khata-arm64-v8a.apk
 
 # Local secrets created by the app or tools
 .smart_khata_dev_secret

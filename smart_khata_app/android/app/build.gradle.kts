@@ -41,3 +41,19 @@ android {
 flutter {
     source = "../.."
 }
+
+// Every APK of a release carries the same version code. Flutter adds 1000/2000/4000 to the ones split per phone type,
+// and Android would then refuse to go from such an APK to a later universal one ("downgrade"). Set after Flutter's.
+android.applicationVariants.all {
+    outputs.all {
+        @Suppress("DEPRECATION")
+        (this as com.android.build.gradle.api.ApkVariantOutput).versionCodeOverride = flutter.versionCode
+    }
+}
+
+// flutter build apk --target-platform android-arm,android-arm64 leaves the plugins' x86_64 libraries in, without
+// Flutter's own: an x86_64 device would take them and crash. Leave them out of such a build.
+val platforms = project.findProperty("target-platform")?.toString()
+if (platforms != null && !platforms.contains("android-x64")) {
+    android.packaging.jniLibs.excludes += "lib/x86_64/**"
+}

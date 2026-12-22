@@ -89,12 +89,13 @@ void main() {
     expect(whisperPrompt(List.generate(100, (i) => 'p$i')).contains('p40'), isFalse);
   });
 
-  test('Whisper base is the default; the shop can switch to the phone recogniser', () async {
+  test('the phone recogniser is the default; the shop can switch to Whisper base', () async {
     SharedPreferences.setMockInitialValues({});
     expect(await SpeechSettings.model(), 'base');
-    expect(await SpeechSettings.engine(), 'whisper');
-    await SpeechSettings.save(engine: 'phone');
     expect(await SpeechSettings.engine(), 'phone');
+    expect((await createSpeechEngine()).label, 'Phone');
+    await SpeechSettings.save(engine: 'whisper');
+    expect(await SpeechSettings.engine(), 'whisper');
     expect(createWhisperEngine('tiny', 'x').label, contains('tiny'));
     expect(createWhisperEngine('base', 'x').detectsEndOfSpeech, isTrue);
   });

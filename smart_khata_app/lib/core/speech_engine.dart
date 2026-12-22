@@ -1,9 +1,10 @@
 /// Speech to text for the voice screens (22 Dec 2026).
 ///
 /// Two engines behind one interface:
-///  * [WhisperSpeechEngine] (default on Android): OpenAI's open Whisper model running on the phone itself through
+///  * [WhisperSpeechEngine] (chosen on the voice screen; Android only): OpenAI's open Whisper model running on the phone itself through
 ///    whisper.cpp. Nothing is sent anywhere; the model (tiny 75 MB or base 142 MB) downloads once and is kept.
-///  * [PhoneSpeechEngine]: the phone's own recogniser (speech_to_text), kept as a fallback and for the web build.
+///  * [PhoneSpeechEngine] (default): the phone's own recogniser (speech_to_text), also used by the web build.
+///    Whisper stays a choice until its accuracy on spoken shop commands is measured.
 ///
 /// The text either engine hears goes to the server's command reader exactly as before.
 library;
@@ -105,7 +106,7 @@ class SpeechSettings {
 
   static Future<String> engine() async {
     final p = await SharedPreferences.getInstance();
-    final e = p.getString(engineKey) ?? 'whisper';
+    final e = p.getString(engineKey) ?? 'phone';
     return (e == 'whisper' && whisperAvailable) ? 'whisper' : 'phone';
   }
 

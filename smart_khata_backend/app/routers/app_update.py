@@ -10,40 +10,29 @@ from app.config import settings
 
 router = APIRouter(tags=["OTA App Updates"])
 
-# Since 22 Dec 2026 the app ships as one APK per phone type (flutter build apk --split-per-abi): Whisper's native code
-# is large, and a phone needs only its own. The 64-bit ARM APK (almost every phone sold since 2017) is the default;
-# the app says which type it is with ?abi=.
-ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
-DEFAULT_ABI = "arm64-v8a"
+# Two kinds of APK since build 14 (22 Dec 2026):
+#  * smart_khata.apk fits every ARM phone, 32 and 64-bit. Apps before build 14 do not say their phone type, and many
+#    cheaper phones are 32-bit, so whoever does not say gets this one.
+#  * smart_khata-<abi>.apk (flutter build apk --split-per-abi) is about half the size, for one phone type (?abi=).
+#    Without one, the phone gets the APK that fits every phone.
+# A local build comes before the copy committed for the cloud server (version set by APP_VERSION_CODE).
+ABIS = ("arm64-v8a", "armeabi-v7a")
 _BUILD = Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk"
 _STATIC = Path(__file__).resolve().parent.parent / "static"
 
 
 def apk_paths(abi: Optional[str] = None):
-    """Where the APK for a phone type can be: the latest local build first, then the copy committed for the cloud
-    server (static/smart_khata.apk is the arm64-v8a one; the others are static/smart_khata-<abi>.apk)."""
-    abi = abi if abi in ABIS else DEFAULT_ABI
-    paths = [_BUILD / f"app-{abi}-release.apk"]
-    paths.append(_STATIC / ("smart_khata.apk" if abi == DEFAULT_ABI else f"smart_khata-{abi}.apk"))
-    return paths
+    own = [_BUILD / f"app-{abi}-release.apk", _STATIC / f"smart_khata-{abi}.apk"] if abi in ABIS else []
+    return own + [_BUILD / "app-release.apk", _STATIC / "smart_khata.apk"]
 
-
-# Candidate APK locations (searched in priority order — first match wins)
-POSSIBLE_APK_PATHS = [
-    # 1. Latest Flutter release build (produced by: flutter build apk --release)
-    Path(__file__).resolve().parent.parent.parent.parent / "smart_khata_app" / "build" / "app" / "outputs" / "flutter-apk" / "app-release.apk",
-    # 2. APK committed for the cloud server (version set by APP_VERSION_CODE / APP_VERSION_NAME).
-    #    Old or debug APKs are never offered: they would be labelled with the new version.
-    Path(__file__).resolve().parent.parent / "static" / "smart_khata.apk",
-]
 
 class AppVersionResponse(BaseModel):
     app_name: str = "Smart Khata"
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "نئی فروخت میں اب ایک ہی بل میں کئی چیزیں ڈالیں، مقدار بدلیں یا ہٹائیں، ہاتھ سے یا آواز سے ('2 kilo chawal'، 'cheeni hata do'، 'bas')۔ جو گاہک لسٹ میں نہیں وہ واک اِن کسٹمر ہے اور پورا بل ابھی ادا کرتا ہے۔"
-    release_notes_en: str = "New Sale now keeps one bill open: add items one by one, change or remove them, by touch or by voice ('2 kilo chawal', 'cheeni hata do', 'bas'). A customer who is not in the list is a walk-in and pays the whole bill now."
+    release_notes_ur: str = "آواز اب چیزوں کے پنجابی اور عام نام بھی سمجھتی ہے ('chol'، 'khand'، 'loon')، اور آپ ہر چیز کے اپنے نام لکھ سکتے ہیں۔ پاؤ، چھٹانک، من، انڈوں کی ٹرے اور '100 rupay ki cheeni' بھی۔ نئی فروخت میں رعایت آواز سے، اور ایک چیز کی جگہ دوسری۔ ایپ کا ڈاؤن لوڈ بھی چھوٹا ہو گیا۔"
+    release_notes_en: str = "Voice now knows Punjabi and everyday product names ('chol', 'khand', 'loon'), and you can add your own names to a product. It also understands pao, chatank, maund, a tray of eggs and '100 rupay ki cheeni'. In New Sale you can give a discount or swap an item by voice. The app is also a smaller download."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -52,7 +41,7 @@ _sha_cache: dict = {}
 
 
 def apk_sha256(path: Path) -> str:
-    """SHA-256 of the APK, cached until the file changes."""
+    """SHA-256 of the APK, cached until the file changes (one entry per APK)."""
     stat = path.stat()
     key = (str(path), stat.st_mtime_ns, stat.st_size)
     if key not in _sha_cache:
@@ -60,16 +49,14 @@ def apk_sha256(path: Path) -> str:
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1024 * 1024), b""):
                 h.update(chunk)
-        _sha_cache.clear()
+        if len(_sha_cache) > 8:
+            _sha_cache.clear()
         _sha_cache[key] = h.hexdigest()
     return _sha_cache[key]
 
 
 def get_apk_file_and_size(abi: Optional[str] = None):
-    # A phone of another type never gets the arm64 file (Android would refuse it): without its own APK it is
-    # offered no update. A universal local build (app-release.apk) fits every phone.
-    rest = POSSIBLE_APK_PATHS if abi in (None, DEFAULT_ABI) or abi not in ABIS else POSSIBLE_APK_PATHS[:1]
-    for p in apk_paths(abi) + rest:
+    for p in apk_paths(abi):
         if p.exists():
             size_mb = round(p.stat().st_size / (1024 * 1024), 1)
             return p, size_mb
@@ -88,8 +75,8 @@ async def get_app_version(abi: Optional[str] = None):
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url=f"/api/app/download?abi={abi}" if abi in ABIS else "/api/app/download",
-        release_notes_ur="نئی فروخت میں اب ایک ہی بل میں کئی چیزیں ڈالیں، مقدار بدلیں یا ہٹائیں، ہاتھ سے یا آواز سے ('2 kilo chawal'، 'cheeni hata do'، 'bas')۔ جو گاہک لسٹ میں نہیں وہ واک اِن کسٹمر ہے اور پورا بل ابھی ادا کرتا ہے۔",
-        release_notes_en="New Sale now keeps one bill open: add items one by one, change or remove them, by touch or by voice ('2 kilo chawal', 'cheeni hata do', 'bas'). A customer who is not in the list is a walk-in and pays the whole bill now.",
+        release_notes_ur="آواز اب چیزوں کے پنجابی اور عام نام بھی سمجھتی ہے ('chol'، 'khand'، 'loon')، اور آپ ہر چیز کے اپنے نام لکھ سکتے ہیں۔ پاؤ، چھٹانک، من، انڈوں کی ٹرے اور '100 rupay ki cheeni' بھی۔ نئی فروخت میں رعایت آواز سے، اور ایک چیز کی جگہ دوسری۔ ایپ کا ڈاؤن لوڈ بھی چھوٹا ہو گیا۔",
+        release_notes_en="Voice now knows Punjabi and everyday product names ('chol', 'khand', 'loon'), and you can add your own names to a product. It also understands pao, chatank, maund, a tray of eggs and '100 rupay ki cheeni'. In New Sale you can give a discount or swap an item by voice. The app is also a smaller download.",
         file_size_mb=size_mb,
         is_critical=False
     )
@@ -112,6 +99,9 @@ async def download_latest_apk(abi: Optional[str] = None):
 async def update_portal(request: Request):
     """Provides a mobile-friendly web portal to download or update the APK wirelessly."""
     apk_path, size_mb = get_apk_file_and_size()
+    small_path, small_mb = get_apk_file_and_size("arm64-v8a")
+    small_link = (f'<p style="text-align:center;margin-top:12px;font-size:13px"><a href="/api/app/download?abi=arm64-v8a" download>'
+                  f'نئے (64-bit) فون کے لیے چھوٹی فائل ({small_mb} MB)</a></p>') if small_path != apk_path else ""
     
     html = f"""<!DOCTYPE html>
 <html lang="ur" dir="rtl">
@@ -298,6 +288,7 @@ async def update_portal(request: Request):
             <span>📥</span>
             <span>ایپ ڈاؤن لوڈ کریں (Download APK)</span>
         </a>
+        {small_link}
 
         <div class="steps">
             <h4>تار کے بغیر انسٹال کرنے کا آسان طریقہ:</h4>

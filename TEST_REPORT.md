@@ -306,8 +306,8 @@ Tests: `tests/test_product_names.py` (44), `test/pos_cart_test.dart` (other name
 
 The app can recognise speech itself: OpenAI's open Whisper model runs on the phone through whisper.cpp
 (`whisper_ggml`), so no audio leaves the phone. The model (base, 148 MB) downloads once, with its progress shown.
-A button on the voice screen switches between Whisper base, Whisper tiny and the phone's own recogniser; the web
-build uses the browser's.
+The phone's own recogniser stays the default in build 14; a button on the voice screen switches to Whisper base or
+tiny. The web build uses the browser's.
 
 Word errors on 100 recordings of read Urdu (Google FLEURS test set, `ml/speech/whisper_compare.py`, faster-whisper
 int8 on a PC):
@@ -315,18 +315,22 @@ int8 on a PC):
 | Whisper size | Word error rate | Character error rate |
 |---|---|---|
 | tiny | 66.2% | 32.0% |
-| base (default) | 51.2% | 21.9% |
+| base | 51.2% | 21.9% |
 | small | 35.7% | 14.3% |
 
 These are long news-style sentences, not shop commands. **Accuracy on spoken shop commands is not measured yet**: it
 needs the 30 recordings listed in `ml/speech/commands_labels_template.jsonl`.
 
-One APK per phone type (`flutter build apk --split-per-abi`), without FFmpeg: 24.1 MB for 64-bit phones and 21.4 MB for
-32-bit ones (build 13 was 60.6 MB). `/api/app/version` and `/api/app/download` take `?abi=`; a phone whose APK is not on
-the server is offered no update.
+One APK per phone type (`flutter build apk --split-per-abi`), without FFmpeg: 24.1 MB for 64-bit phones, 21.4 MB for
+32-bit ones, and 44.4 MB for the one that fits both (build 13 was 60.6 MB). `/api/app/version` and `/api/app/download` take `?abi=`; a phone that does not say
+its type (apps before build 14) gets the APK that fits every ARM phone.
 
-Checked on an Android 16 emulator: sign-in, microphone permission, the update check with the phone type, and the message
-and retry when the model cannot be downloaded. Not checked there yet: the finished download and real speech.
+Checked on an Android 16 emulator: build 13 is offered build 14 with its notes; after installing it over build 13 the
+shop is still signed in and the voice screen uses the phone's recogniser; the update check with the phone type; the
+message and retry when the Whisper model cannot be downloaded. **Not checked: a spoken command on a real phone** (the
+emulator opens its microphone too slowly for the app's 2-second limit, which is the same as in build 13), and Whisper
+with real speech.
+Full run before release: backend 739 passed, app 110 passed, `flutter analyze` clean.
 Tests: `test/speech_engine_test.dart` (9), `tests/test_employees_and_update.py` (one APK per phone type).
 
 ## Not covered
