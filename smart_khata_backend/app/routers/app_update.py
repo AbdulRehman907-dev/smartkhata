@@ -31,8 +31,8 @@ class AppVersionResponse(BaseModel):
     current_version: str = "1.0.0"
     version_code: int = 2
     download_url: str = "/api/app/download"
-    release_notes_ur: str = "آواز اب چیزوں کے پنجابی اور عام نام بھی سمجھتی ہے ('chol'، 'khand'، 'loon')، اور آپ ہر چیز کے اپنے نام لکھ سکتے ہیں۔ پاؤ، چھٹانک، من، انڈوں کی ٹرے اور '100 rupay ki cheeni' بھی۔ نئی فروخت میں رعایت آواز سے، اور ایک چیز کی جگہ دوسری۔ ایپ کا ڈاؤن لوڈ بھی چھوٹا ہو گیا۔"
-    release_notes_en: str = "Voice now knows Punjabi and everyday product names ('chol', 'khand', 'loon'), and you can add your own names to a product. It also understands pao, chatank, maund, a tray of eggs and '100 rupay ki cheeni'. In New Sale you can give a discount or swap an item by voice. The app is also a smaller download."
+    release_notes_ur: str = "اب نئی فروخت میں ایک ساتھ کئی گاہکوں کے بل کھلے رکھ سکتے ہیں: جو بل ادا ہو، صرف اسی کا اسٹاک اور کھاتہ بدلتا ہے۔ انٹرنیٹ کے بغیر کی گئی فروخت، ادائیگی، خرچہ اور حاضری انٹرنیٹ آنے پر خود بھیج دی جاتی ہے، جب ایپ کھلی ہو۔"
+    release_notes_en: str = "New Sale can now keep bills open for several customers at once: when one is paid, only its stock and khata change. Sales, payments, expenses and attendance saved without internet are now sent by themselves when it returns, while the app is open."
     file_size_mb: float = 50.4
     is_critical: bool = False
     sha256: Optional[str] = None  # the app checks the downloaded APK against this (SRS FR-16)
@@ -75,8 +75,8 @@ async def get_app_version(abi: Optional[str] = None):
         current_version=settings.APP_VERSION_NAME if has_apk else "0",
         version_code=settings.APP_VERSION_CODE if has_apk else 0,
         download_url=f"/api/app/download?abi={abi}" if abi in ABIS else "/api/app/download",
-        release_notes_ur="آواز اب چیزوں کے پنجابی اور عام نام بھی سمجھتی ہے ('chol'، 'khand'، 'loon')، اور آپ ہر چیز کے اپنے نام لکھ سکتے ہیں۔ پاؤ، چھٹانک، من، انڈوں کی ٹرے اور '100 rupay ki cheeni' بھی۔ نئی فروخت میں رعایت آواز سے، اور ایک چیز کی جگہ دوسری۔ ایپ کا ڈاؤن لوڈ بھی چھوٹا ہو گیا۔",
-        release_notes_en="Voice now knows Punjabi and everyday product names ('chol', 'khand', 'loon'), and you can add your own names to a product. It also understands pao, chatank, maund, a tray of eggs and '100 rupay ki cheeni'. In New Sale you can give a discount or swap an item by voice. The app is also a smaller download.",
+        release_notes_ur="اب نئی فروخت میں ایک ساتھ کئی گاہکوں کے بل کھلے رکھ سکتے ہیں: جو بل ادا ہو، صرف اسی کا اسٹاک اور کھاتہ بدلتا ہے۔ انٹرنیٹ کے بغیر کی گئی فروخت، ادائیگی، خرچہ اور حاضری انٹرنیٹ آنے پر خود بھیج دی جاتی ہے، جب ایپ کھلی ہو۔",
+        release_notes_en="New Sale can now keep bills open for several customers at once: when one is paid, only its stock and khata change. Sales, payments, expenses and attendance saved without internet are now sent by themselves when it returns, while the app is open.",
         file_size_mb=size_mb,
         is_critical=False
     )

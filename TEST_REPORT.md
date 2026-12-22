@@ -333,6 +333,29 @@ with real speech.
 Full run before release: backend 739 passed, app 110 passed, `flutter analyze` clean.
 Tests: `test/speech_engine_test.dart` (9), `tests/test_employees_and_update.py` (one APK per phone type).
 
+### 26. Several open bills, and offline records sent by themselves (23 Dec 2026)
+
+**Open bills.** New Sale keeps up to 10 bills open, one tab each, with their own cart, customer, discount and payment.
+Only the bill that is paid is sent; the others stay open, also after the app is closed. Logging out clears them.
+
+**Automatic sending.** Until build 14 offline records were sent only by "Sync Now". While the app is open it now looks
+every 20 seconds and sends them when the server can be reached; after a failed send the wait doubles from 30 seconds
+to 15 minutes. Two more faults fixed on the way: queued records did not name their shop, so another shop logging in on
+the same phone would have sent them as its own; and attendance added during a send was lost.
+
+Checked with the demo shop on the in-memory server:
+
+| Check | Result |
+|---|---|
+| Web: two bills, the second paid first in cash, then the first on khata after a reload | Each payment changed only its own stock, cash and khata |
+| Android 16 emulator: a bill paid offline with another open, app force-closed | The sale stayed queued once; the other bill was still there |
+| A sale saved offline by the version before, app updated, then network on | Sent once, 20 s after the network returned |
+| Shop A's sale queued, shop B logged in for 50 s, then shop A again | Nothing sent for B; sent once 16 s after A's login |
+
+**Not checked:** a real phone; khata payments, returns, expenses and attendance sent automatically on a device (they use
+the same path as sales).
+Tests: `test/open_bills_test.dart` (10), `test/pos_open_bills_screen_test.dart` (8), `test/auto_sync_test.dart` (7).
+
 ## Not covered
 
 - TC-23: usability with 5 real shopkeepers.
