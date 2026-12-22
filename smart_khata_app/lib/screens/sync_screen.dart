@@ -29,6 +29,13 @@ class _SyncScreenState extends State<SyncScreen> {
   void initState() {
     super.initState();
     _loadPendingCounts();
+    SyncManager.sentCount.addListener(_loadPendingCounts);
+  }
+
+  @override
+  void dispose() {
+    SyncManager.sentCount.removeListener(_loadPendingCounts);
+    super.dispose();
   }
 
   Future<void> _loadPendingCounts() async {

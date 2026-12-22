@@ -7,6 +7,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
+import '../core/open_bills.dart';
 import '../core/pos_cart.dart';
 import '../core/speech_engine.dart';
 import '../core/voice_reply.dart';
@@ -15,10 +16,12 @@ import '../models/customer.dart';
 import '../core/database_helper.dart';
 import '../core/receipt_helper.dart';
 import '../core/stock_rules.dart';
+import 'pos_bill_tabs.dart';
 import 'pos_cart_panel.dart';
 
-/// New Sale (POS): one open cart for the customer at the counter, built item by item by touch or by voice,
-/// changed or trimmed as they go, and saved as one order only when it is confirmed at checkout.
+/// New Sale (POS): a cart for each customer at the counter, built item by item by touch or by voice, changed or
+/// trimmed as they go, and saved as one order only when it is confirmed at checkout. Several bills can be open at once
+/// (OpenBills); everything on the screen, voice included, works on the one whose tab is selected.
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
 
@@ -29,16 +32,21 @@ class PosScreen extends StatefulWidget {
 class _PosScreenState extends State<PosScreen> {
   List<Product> _availableProducts = [];
   List<Customer> _customers = [];
-  final PosCart _cart = PosCart();
+  final OpenBills _bills = OpenBills();
+  String? _billsKey; // where this user's open bills are kept on the phone; null until read
+  PosCart get _cart => _bills.current.cart;
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _walkInController = TextEditingController();
   final TextEditingController _paidNowController = TextEditingController();
   final TextEditingController _discountController = TextEditingController();
   bool _isOwner = false; // only the owner sees balances and can go past a credit limit
 
-  PayMode _payMode = PayMode.full;
-  String _wallet = 'cash';
-  Customer? _selectedCustomer; // null: walk-in (one-time) customer
+  PayMode get _payMode => _bills.current.mode;
+  set _payMode(PayMode m) => _bills.current.mode = m;
+  String get _wallet => _bills.current.wallet;
+  set _wallet(String w) => _bills.current.wallet = w;
+  Customer? get _selectedCustomer => _bills.current.customer; // null: walk-in (one-time) customer
+  set _selectedCustomer(Customer? c) => _bills.current.customer = c;
   bool _isSubmitting = false;
 
   // Voice
@@ -71,7 +79,17 @@ class _PosScreenState extends State<PosScreen> {
     super.initState();
     _loadData();
     SharedPreferences.getInstance().then((p) {
-      if (mounted) setState(() => _isOwner = (p.getString(AppConstants.userRoleKey) ?? 'employee') == 'owner');
+      if (!mounted) return;
+      _isOwner = (p.getString(AppConstants.userRoleKey) ?? 'employee') == 'owner';
+      // Bills left open come back. Kept per shop and user; logging out clears them with everything else.
+      _keepTexts();
+      final key = 'open_bills_${p.getString(AppConstants.storeNameKey) ?? ''}_${p.getString(AppConstants.userNameKey) ?? ''}';
+      _bills
+        ..restore(p.getString(key))
+        ..refresh(products: _availableProducts, customers: _customers);
+      _billsKey = key;
+      _showTexts();
+      setState(() {});
     });
     _tts.awaitSpeakCompletion(true).catchError((_) => null); // so the mic opens only after the reply is spoken
   }
@@ -109,6 +127,7 @@ class _PosScreenState extends State<PosScreen> {
         setState(() {
           if (cachedProds.isNotEmpty) _availableProducts = cachedProds;
           if (cachedCusts.isNotEmpty) _customers = cachedCusts;
+          _bills.refresh(products: cachedProds, customers: cachedCusts);
         });
       }
     } catch (_) {}
@@ -125,11 +144,8 @@ class _PosScreenState extends State<PosScreen> {
         setState(() {
           _availableProducts = prods;
           _customers = custs;
-          // Keep the cart's lines pointing at the fresh products (new stock and prices)
-          _cart.replaceFrom(_cart.toServerCart(), prods);
-          if (_selectedCustomer != null) {
-            _selectedCustomer = custs.where((c) => c.id == _selectedCustomer!.id).firstOrNull ?? _selectedCustomer;
-          }
+          // Keep every bill's lines pointing at the fresh products (new stock and prices)
+          _bills.refresh(products: prods, customers: custs);
         });
         await DatabaseHelper.instance.saveProducts(prods);
         await DatabaseHelper.instance.saveCustomers(custs);
@@ -152,8 +168,55 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _refresh() {
+    _keepBills();
     setState(() {});
     _sheetSetState?.call(() {});
+  }
+
+  // ── Open bills ─────────────────────────────────────────────────────────────
+  /// The text fields belong to the bill on the screen: read them into it, and show its own when it changes.
+  void _keepTexts() => _bills.current
+    ..walkIn = _walkInController.text
+    ..discount = _discountController.text
+    ..paidNow = _paidNowController.text;
+
+  void _showTexts() {
+    _walkInController.text = _bills.current.walkIn;
+    _discountController.text = _bills.current.discount;
+    _paidNowController.text = _bills.current.paidNow;
+  }
+
+  /// Keeps the open bills on the phone, so leaving the screen or closing the app does not lose them.
+  void _keepBills() {
+    _keepTexts();
+    final key = _billsKey;
+    if (key == null) return; // the kept ones are not read yet: do not write over them
+    final text = _bills.encode();
+    SharedPreferences.getInstance().then((p) => p.setString(key, text));
+  }
+
+  /// A voice command or a sale in progress belongs to the bill on the screen: no switching until it is done.
+  bool get _billsLocked => _voiceBusy || _isSubmitting;
+
+  void _changeBill(void Function() change) {
+    if (_billsLocked) return;
+    if (_listening) _stopListening(send: false);
+    _tts.stop();
+    _keepTexts();
+    change();
+    _showTexts();
+    _handsFree = false;
+    _voiceReply = null;
+    _heard = '';
+    _choices = [];
+    _refresh();
+  }
+
+  void _newBill() {
+    _keepTexts();
+    String? problem;
+    _changeBill(() => problem = _bills.startNew());
+    if (problem != null) _toast(problem!, error: false);
   }
 
   void _toast(String msg, {bool error = true}) {
@@ -167,12 +230,15 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _addToCart(Product p, double qty) {
+    if (_isSubmitting) return; // this bill is being saved: an item added now would be lost
     final problem = _cart.add(p, qty);
     if (problem != null) {
       _toast(problem);
       return;
     }
     _refresh();
+    final note = _bills.sharedStockNote(p);
+    if (note != null) _toast(note, error: false);
   }
 
   /// Asks for an exact quantity (2.5 kg, 12 eggs). Returns null when cancelled.
@@ -237,7 +303,9 @@ class _PosScreenState extends State<PosScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear the cart? / کارٹ خالی کریں؟'),
+        title: Text(_bills.length > 1
+            ? 'Cancel the bill for ${_bills.current.label}? / یہ بل ختم کریں؟'
+            : 'Clear the cart? / کارٹ خالی کریں؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
           TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear', style: TextStyle(color: AppConstants.alertRed))),
@@ -245,8 +313,8 @@ class _PosScreenState extends State<PosScreen> {
       ),
     );
     if (ok == true) {
-      _cart.clear();
-      _refresh();
+      // With other bills waiting, the whole bill goes; with none, only its items (as before)
+      _changeBill(() => _bills.length > 1 ? _bills.close(_bills.current) : _cart.clear());
     }
   }
 
@@ -441,6 +509,7 @@ class _PosScreenState extends State<PosScreen> {
           selectedColor: AppConstants.softGreenChip,
           onSelected: (_) => setState(() {
             _payMode = m;
+            _keepBills();
             _sheetSetState?.call(() {});
           }),
         );
@@ -528,6 +597,7 @@ class _PosScreenState extends State<PosScreen> {
               items: [for (final w in posWallets) DropdownMenuItem(value: w, child: Text(w.toUpperCase()))],
               onChanged: (w) => setState(() {
                 _wallet = w ?? 'cash';
+                _keepBills();
                 _sheetSetState?.call(() {});
               }),
             ),
@@ -761,7 +831,7 @@ class _PosScreenState extends State<PosScreen> {
                 const SizedBox(height: 10),
                 TextButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text('New Sale (نئی فروخت)', style: TextStyle(color: AppConstants.textMuted, fontWeight: FontWeight.bold)),
+                  child: Text(_bills.waiting > 0 || !_bills.current.isBlank ? 'Next bill: ${_bills.current.label} (اگلا بل)' : 'New Sale (نئی فروخت)', style: const TextStyle(color: AppConstants.textMuted, fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
@@ -784,7 +854,7 @@ class _PosScreenState extends State<PosScreen> {
       _handsFree = false;
     });
     final now = DateTime.now();
-    final clientId = newClientId(now);
+    final clientId = _bills.current.clientId;
     final payload = buildOrderPayload(
       cart: _cart,
       mode: _payMode,
@@ -823,6 +893,7 @@ class _PosScreenState extends State<PosScreen> {
       setState(() {
         if (products.isNotEmpty) _availableProducts = products;
         if (customers.isNotEmpty) _customers = customers;
+        _bills.refresh(products: products, customers: customers); // the other bills see the stock that is left
       });
       _showReceiptDialog(payload);
     }
@@ -830,17 +901,14 @@ class _PosScreenState extends State<PosScreen> {
 
   void _resetAfterSale() {
     setState(() {
-      _cart.clear();
-      _selectedCustomer = null;
-      _walkInController.clear();
-      _paidNowController.clear();
-      _discountController.clear();
-      _payMode = PayMode.full;
-      _wallet = 'cash';
+      _bills.close(_bills.current); // paid: only this bill goes, and the next one waiting is shown
+      _showTexts();
       _isSubmitting = false;
       _voiceReply = null;
       _heard = '';
+      _choices = [];
     });
+    _keepBills();
   }
 
   // ── Voice ─────────────────────────────────────────────────────────────────
@@ -1040,6 +1108,7 @@ class _PosScreenState extends State<PosScreen> {
     final word = _choiceWord;
     final text = _choiceText;
     final remember = _isOwner && _rememberChoice && word != null;
+    final bill = _bills.current;
     setState(() => _choices = []);
     if (remember) {
       try {
@@ -1050,6 +1119,7 @@ class _PosScreenState extends State<PosScreen> {
         // not saved (no connection): the command still goes through below
       }
     }
+    if (_bills.current != bill) return; // the cashier has moved to another bill meanwhile
     if (text != null && word != null) {
       await _sendCartCommand(text, prefer: {'word': word, 'product_id': option['product_id']});
       return;
@@ -1283,6 +1353,12 @@ class _PosScreenState extends State<PosScreen> {
                 icon: Icon(_listening || _handsFree ? Icons.stop : Icons.mic, color: Colors.white),
               ),
             ]),
+          ),
+          PosBillTabs(
+            bills: _bills,
+            locked: _billsLocked,
+            onSelect: (b) => _changeBill(() => _bills.switchTo(b)),
+            onNew: _newBill,
           ),
           _voiceBar(),
           _productList(),

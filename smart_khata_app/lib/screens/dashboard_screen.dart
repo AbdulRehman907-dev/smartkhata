@@ -9,6 +9,7 @@ import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/period_cash.dart';
 import '../core/receipt_helper.dart';
+import '../core/sync_manager.dart';
 import 'inventory_screen.dart';
 import 'pos_screen.dart';
 import 'orders_screen.dart';
@@ -56,9 +57,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _loadUserAndMetrics();
+    SyncManager.sentCount.addListener(_loadUserAndMetrics); // offline sales just reached the server
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppUpdateManager.checkForUpdate(context);
     });
+  }
+
+  @override
+  void dispose() {
+    SyncManager.sentCount.removeListener(_loadUserAndMetrics);
+    super.dispose();
   }
 
   Future<void> _loadUserAndMetrics() async {

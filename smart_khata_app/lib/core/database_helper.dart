@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
+import 'shop_id.dart';
 import '../models/product.dart';
 import '../models/customer.dart';
 
@@ -25,7 +26,7 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    return await openDatabase(path, version: 2, onCreate: _createDB, onUpgrade: _upgradeDB);
+    return await openDatabase(path, version: 3, onCreate: _createDB, onUpgrade: _upgradeDB);
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -93,7 +94,8 @@ class DatabaseHelper {
         payload_json TEXT NOT NULL,
         created_at TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',
-        error TEXT
+        error TEXT,
+        shop TEXT
       )
     ''');
     await _createQueueTables(db);
@@ -103,7 +105,8 @@ class DatabaseHelper {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         employee_id TEXT NOT NULL,
         date TEXT NOT NULL,
-        status TEXT NOT NULL
+        status TEXT NOT NULL,
+        shop TEXT
       )
     ''');
   }
@@ -121,7 +124,8 @@ class DatabaseHelper {
           payload_json TEXT NOT NULL,
           created_at TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'pending',
-          error TEXT
+          error TEXT,
+          shop TEXT
         )
       ''');
     }
@@ -133,6 +137,33 @@ class DatabaseHelper {
       await db.execute('ALTER TABLE pending_orders ADD COLUMN error TEXT');
       await _createQueueTables(db);
     }
+    if (oldVersion < 3) {
+      // Records now carry their shop. The ones already waiting belong to the shop that is logged in.
+      final shop = await currentShopId();
+      for (final t in ['pending_orders', 'pending_attendance', ...queueTables]) {
+        final columns = await db.rawQuery('PRAGMA table_info($t)');
+        if (!columns.any((c) => c['name'] == 'shop')) await db.execute('ALTER TABLE $t ADD COLUMN shop TEXT');
+        if (shop != null) await db.update(t, {'shop': shop});
+      }
+    }
+  }
+
+  /// Rows of the shop that is logged in. A phone can be used by two shops in turn, and one shop's sales must never be
+  /// sent to the other: they wait until their own shop logs in again. (No shop: saved before shops were recorded.)
+  Future<List<Map<String, dynamic>>> _mine(String table, [String? status]) async {
+    final db = await instance.database;
+    if (db == null) return [];
+    return db.query(table,
+        where: '(shop = ? OR shop IS NULL)${status == null ? '' : ' AND status = ?'}',
+        whereArgs: [await currentShopId() ?? '', if (status != null) status]);
+  }
+
+  /// Whether this shop has anything waiting to be sent.
+  Future<bool> hasPendingRecords() async {
+    for (final t in ['pending_orders', ...queueTables]) {
+      if ((await _mine(t, 'pending')).isNotEmpty) return true;
+    }
+    return (await _mine('pending_attendance')).isNotEmpty;
   }
 
   Future<void> queueRecord(String table, String clientId, String jsonPayload) async {
@@ -143,14 +174,11 @@ class DatabaseHelper {
       'payload_json': jsonPayload,
       'created_at': DateTime.now().toIso8601String(),
       'status': 'pending',
+      'shop': await currentShopId(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<List<Map<String, dynamic>>> getQueued(String table, {String status = 'pending'}) async {
-    final db = await instance.database;
-    if (db == null) return [];
-    return await db.query(table, where: 'status = ?', whereArgs: [status]);
-  }
+  Future<List<Map<String, dynamic>>> getQueued(String table, {String status = 'pending'}) => _mine(table, status);
 
   Future<void> removeQueued(String table, String clientId) async {
     final db = await instance.database;
@@ -172,11 +200,9 @@ class DatabaseHelper {
 
   /// All failed records across queues, for the Sync screen.
   Future<List<Map<String, dynamic>>> getFailedRecords() async {
-    final db = await instance.database;
-    if (db == null) return [];
     final out = <Map<String, dynamic>>[];
     for (final t in ['pending_orders', ...queueTables]) {
-      final rows = await db.query(t, where: 'status = ?', whereArgs: ['failed']);
+      final rows = await _mine(t, 'failed');
       out.addAll(rows.map((r) => {...r, 'table': t}));
     }
     return out;
@@ -225,6 +251,7 @@ class DatabaseHelper {
       'client_id': clientId,
       'payload_json': jsonPayload,
       'created_at': DateTime.now().toIso8601String(),
+      'shop': await currentShopId(),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -248,11 +275,7 @@ class DatabaseHelper {
     });
   }
 
-  Future<List<Map<String, dynamic>>> getPendingOrders() async {
-    final db = await instance.database;
-    if (db == null) return [];
-    return await db.query('pending_orders', where: 'status = ?', whereArgs: ['pending']);
-  }
+  Future<List<Map<String, dynamic>>> getPendingOrders() => _mine('pending_orders', 'pending');
 
   Future<void> removePendingOrder(String clientId) async {
     final db = await instance.database;
@@ -267,18 +290,15 @@ class DatabaseHelper {
       'employee_id': employeeId,
       'date': date,
       'status': status,
+      'shop': await currentShopId(),
     });
   }
 
-  Future<List<Map<String, dynamic>>> getPendingAttendance() async {
-    final db = await instance.database;
-    if (db == null) return [];
-    return await db.query('pending_attendance');
-  }
+  Future<List<Map<String, dynamic>>> getPendingAttendance() => _mine('pending_attendance');
 
-  Future<void> clearPendingAttendance() async {
+  Future<void> removePendingAttendance(List<int> ids) async {
     final db = await instance.database;
-    if (db == null) return;
-    await db.delete('pending_attendance');
+    if (db == null || ids.isEmpty) return;
+    await db.delete('pending_attendance', where: 'id IN (${List.filled(ids.length, '?').join(',')})', whereArgs: ids);
   }
 }

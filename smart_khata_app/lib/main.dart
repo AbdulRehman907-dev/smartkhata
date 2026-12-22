@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/auto_sync.dart';
 import 'core/constants.dart';
 import 'screens/login_screen.dart';
 import 'screens/dashboard_screen.dart';
@@ -13,6 +14,7 @@ void main() async {
 
   _wakeServer(prefs.getString(AppConstants.customServerUrlKey));
   runApp(SmartKhataApp(isLoggedIn: token != null && token.isNotEmpty));
+  AutoSync.instance.start();
 }
 
 /// Fire-and-forget request so a sleeping free cloud server starts waking up while
@@ -32,6 +34,7 @@ class SmartKhataApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: AppConstants.appName,
+      scaffoldMessengerKey: AutoSync.messenger,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.light,

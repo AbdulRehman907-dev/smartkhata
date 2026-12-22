@@ -27,6 +27,10 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // flutter build apk -P testApp=true: a second app ("Smart Khata TEST") that installs beside the real one
+        val testApp = project.hasProperty("testApp")
+        if (testApp) applicationIdSuffix = ".test"
+        manifestPlaceholders["appLabel"] = if (testApp) "Smart Khata TEST" else "Smart Khata"
     }
 
     buildTypes {
